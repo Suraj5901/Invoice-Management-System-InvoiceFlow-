@@ -2,65 +2,44 @@
 
 **Project:** Invoice Management System (MCA Semester 1 – Mini Project 1A)  
 **Student:** Suraj Pal | **Guide:** Prof. Sufiya Ahmed  
-**Execution Date:** 2026-12-25  
+**Last Full Re-Run:** 2026-12-26  
 
 ## 1. Summary of Executed Tests
 
-| Test Suite | Framework / Runner | Tests Executed | Passed | Failed | Status |
+| Test Suite | Framework / Runner | Executed | Passed | Failed | Status |
 | --- | --- | :---: | :---: | :---: | :---: |
 | GST Calculation Unit Tests | JUnit 5 (`GstCalculatorServiceTest`) | 17 | 17 | 0 | **PASS** |
-| Backend API & Security Integration Tests | Spring Boot Test + MockMvc (`FullStackIntegrationTest`, `test` profile / H2 MySQL mode) | 2 comprehensive E2E workflows (covering Auth, RBAC, CRUD, GST, PDF, Payments, Reports) | 2 | 0 | **PASS** |
+| A.R. ENGINEERING PDF & Routing Tests | JUnit 5 (`ArEngineeringPdfTemplateTest`) | 3 | 3 | 0 | **PASS** |
+| Backend API & Security Integration Tests | Spring Boot Test + MockMvc (`FullStackIntegrationTest`, `test` profile / H2 MySQL mode) | 2 workflows | 2 | 0 | **PASS** |
+| Angular Production Build | Angular CLI 19 (`npm run build`) | 1 build | 1 | 0 | **PASS** |
 | Angular Frontend Unit Tests | Karma + Jasmine (`ChromeHeadless`) | 8 | 8 | 0 | **PASS** |
-| Browser End-to-End Tests | Playwright Core + Chrome against live Spring Boot + production Angular SPA | 9 workflows | 9 | 0 | **PASS** |
-| Live MySQL 8.0 Connection Check | MySQL 8.0 (`localhost:3306`) | — | — | — | **PENDING** (MySQL `root@localhost` password required) |
+| Live A.R. ENGINEERING vs. Standard PDF E2E | Playwright Core (`verify-ar-engineering.mjs`) | 6 checks | 6 | 0 | **PASS** |
+| Full Application E2E Regression Suite | Playwright Core (`run-e2e.mjs`) | 9 workflows | 9 | 0 | **PASS** |
+| Live MySQL 8.0 Connection Check | MySQL 8.0 (`localhost:3306`) | — | — | — | **PENDING** (`DB_PASSWORD` required) |
 
-## 2. Backend Test Details (`mvn test`)
+## 2. Backend Verification (`mvn test`)
 
-- **Command:** `cd backend; $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"; mvn test`
-- **GstCalculatorServiceTest (17/17 PASS):**
-  - Intra-state ₹1,000 @ 18% GST → CGST ₹90.00, SGST ₹90.00, IGST ₹0.00, Total ₹1,180.00
-  - Inter-state ₹1,000 @ 18% GST → IGST ₹180.00, CGST ₹0.00, SGST ₹0.00, Total ₹1,180.00
-  - Parameterized rates 0%, 5%, 12%, 18%, 28% for both Intra-State and Inter-State
-  - Odd-paisa rounding consistency (`CGST + SGST == totalTax`)
-  - Discount deduction before GST calculation
-  - Case-insensitive & whitespace-normalized state comparison
-  - Multi-item invoice aggregation
-  - Validation guards (zero quantity, negative price, >28% GST rate, blank seller state)
-- **FullStackIntegrationTest (2/2 PASS):**
-  - Unauthenticated access returns `401 Unauthorized`; invalid credentials return `401`
-  - Public `/api/health` returns `200 OK`
-  - Admin creates intra-state (Maharashtra) & inter-state (Karnataka) customers and ₹1,000 @ 18% product
-  - Intra-state & inter-state invoice creation with unique sequential invoice numbers
-  - PDF download returns `200 OK`, `application/pdf`, `%PDF-` header, >1,000 bytes
-  - Partial payment (`₹500`) transitions invoice to `PARTIALLY_PAID` with `₹680.00` balance
-  - Overpayment (`₹700 > ₹680`) rejected with `400 Bad Request`
-  - Final payment (`₹680`) by **Staff** transitions invoice to `PAID` with `₹0.00` balance
-  - Dashboard, Sales Report, and Pending Payment Report return real aggregated data
-  - Staff RBAC restrictions return `403 Forbidden` on `POST /api/products`, `DELETE /api/customers/{id}`, `GET /api/users`, `GET /api/reports/sales`, `PUT /api/settings`, `POST /api/invoices/{id}/cancel`
+- **Total:** **22/22 PASS (`BUILD SUCCESS`)**
+- `GstCalculatorServiceTest` (17/17 PASS): Intra-state & inter-state slabs `0%`, `5%`, `12%`, `18%`, `28%`, discount-before-GST, odd-paisa rounding consistency, case-insensitive state normalization, multi-item aggregation, and validation guards.
+- `ArEngineeringPdfTemplateTest` (3/3 PASS):
+  - Customer routing by exact database ID (`app.pdf.ar-engineering-customer-id`) and exact GSTIN (`27BRJPP0821M1ZH`).
+  - Single-page intra-state A.R. ENGINEERING PDF containing all `Invoice_56.pdf` sections (`GST TAX INVOICE`, `(Rule 7 / Section 31 of GST)`, company address/email/GSTIN, dynamic invoice number/date/challan, `CGST (9.0%)` / `SGST (9.0%)`, Bassein Catholic Co-operative Bank Ltd. details, Terms & Conditions 1–6, `For A.R. ENGINEERING` signature footer).
+  - Inter-state `IGST` calculation on A.R. ENGINEERING template + verification that standard customers continue receiving the untouched original template.
+- `FullStackIntegrationTest` (2/2 PASS): Auth (`401`), CRUD, unique sequential invoice numbering, PDF download, partial/full payments, overpayment prevention (`400`), Dashboard/Reports, and Staff RBAC (`403`).
 
-## 3. Frontend Unit Test Details (`npx ng test --watch=false --browsers=ChromeHeadless`)
+## 3. Frontend Verification
 
-- **8/8 PASS** across `InrPipe`, `AuthService`, `LoginComponent`, `AppComponent`, `authGuard`, and `adminGuard`.
+- **`npm run build`:** **PASS** (0 errors; bundle budget warning only: 707.36 kB vs 500.00 kB).
+- **`npx ng test --watch=false --browsers=ChromeHeadless`:** **8/8 PASS** (`InrPipe`, `AuthService`, `LoginComponent`, `AppComponent`, `authGuard`, `adminGuard`).
 
-## 4. Playwright E2E Workflow (`cd e2e; node run-e2e.mjs`)
+## 4. Live Browser E2E Verification
 
-- **9/9 PASS** (and **14 screenshots** captured in `docs/screenshots/`):
-  1. Load Login screen and sign in as Admin (`01-login.png`, `02-dashboard.png`)
-  2. Create and verify Customer (Maharashtra) (`03-customers.png`)
-  3. Create and verify Product (₹1,000 @ 18% GST) (`04-products.png`)
-  4. Create Intra-State Invoice and verify CGST ₹90 + SGST ₹90 = Total ₹1,180 (`05-create-invoice.png`, `06-invoice-detail.png`)
-  5. Open inline PDF Preview and verify `.pdf` download (`07-pdf-preview.png`)
-  6. Record partial payment (`₹500`) and verify `PARTIALLY PAID` & balance `₹680.00`
-  7. Record remaining payment (`₹680`) and verify `PAID` & balance `₹0.00`
-  8. Verify Invoices, Payments, Sales Report, Pending Payment Report, Users, and Business Settings (`08`–`13`)
-  9. Login as Staff, verify restricted sidebar & `/users` redirect & Products `VIEW ONLY (STAFF)` badge (`14-staff-products-readonly.png`)
+- **`e2e/verify-ar-engineering.mjs` (6/6 PASS):**
+  - Created real **A.R. ENGINEERING** customer (`id=6`, GSTIN `27BRJPP0821M1ZH`) and multi-item intra-state invoice `IMS-2026-0007` (Taxable `₹2,000.00`, CGST `₹180.00`, SGST `₹180.00`, Grand Total `₹2,360.00`, Notes `Challan No: 10,11,13,14,15`).
+  - Verified live downloaded PDF (`70,380` bytes, 1 page, exact `Invoice_56.pdf` layout) and standard customer PDF (`3,677` bytes, original layout untouched).
+  - Verified inline browser PDF preview & download for both templates (`15-ar-engineering-pdf-preview.png`, `16-standard-customer-pdf-preview.png`).
+- **`e2e/run-e2e.mjs` (9/9 PASS):** Full regression covering Admin login, Dashboard, Customers CRUD, Products CRUD, Invoice creation & GST, PDF preview/download, Partial (`PARTIALLY PAID`) & Full (`PAID`) payments, Reports/Users/Settings, and Staff RBAC read-only view.
 
-## 5. Issues Discovered & Fixed During Testing
+## 5. Pending Verification
 
-1. **Security Filter Chain Precedence (`PUT /api/settings`):** Empty `{}` payload from Staff returned `400` instead of `403` because `@Valid` ran before `@PreAuthorize`. Added URL+HTTP-method role rules directly in `SecurityConfig` so `403 Forbidden` is always returned first.
-2. **TypeScript 5.7 Field Initialization Order:** Moved `this.form = this.fb.group(...)` initialization into component constructors to satisfy `useDefineForClassFields`.
-3. **Visual Polish:** Widened `HSN/SAC` PDF column header to prevent single-character wrapping, widened `Disc (%)` line-item input column, and fixed top-bar profile dropdown chevron ordering.
-
-## 6. Pending Verification
-
-- Live **MySQL 8.0** startup verification (Flyway `V1` + `V2` against `localhost:3306`) is pending your local MySQL `root` password. Automated integration and E2E tests were executed against H2 running in MySQL compatibility mode (`MODE=MySQL`).
+- Live **MySQL 8.0** Flyway migration (`V1`, `V2`) verification on `localhost:3306` requires your local MySQL `root` password (`DB_PASSWORD`). All integration and E2E suites ran against real Spring Boot + Spring Security + Spring Data JPA using H2 in MySQL compatibility mode (`MODE=MySQL`).

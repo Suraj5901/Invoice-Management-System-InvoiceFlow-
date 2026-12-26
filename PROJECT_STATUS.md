@@ -4,7 +4,7 @@
 **Student:** Suraj Pal  
 **University:** University of Mumbai – CDOE  
 **Project Guide:** Prof. Sufiya Ahmed  
-**Last Updated:** 2026-12-25  
+**Last Updated:** 2026-12-26  
 
 ## Environment Summary
 
@@ -24,8 +24,9 @@
 - [x] Phase 3: Spring Boot backend (61 source files, Auth/JWT/BCrypt, RBAC, Customers, Products, BigDecimal GST Engine, Invoices, OpenPDF, Payments, Dashboard, Reports, Users, Settings, Swagger)
 - [x] Phase 4: Angular 19 + Angular Material frontend (all 13 screens, lazy-loaded standalone components, guards, interceptor)
 - [x] Phase 5: Integration & live server startup (verified on ports 8080 & 4200 with H2 MySQL-mode demo profile)
-- [x] Phase 6: Automated testing — Backend `19/19 PASS`, Angular `8/8 PASS`, Playwright E2E `9/9 PASS`
-- [x] Phase 7: 14 application screenshots captured in `docs/screenshots/` & complete MCA documentation generated
+- [x] Phase 6: Automated testing — Backend `22/22 PASS` (incl. `ArEngineeringPdfTemplateTest`), Angular build `PASS`, Angular unit `8/8 PASS`, Playwright E2E `9/9 PASS` + live A.R. ENGINEERING PDF check `6/6 PASS`
+- [x] Phase 7: 16 application screenshots captured in `docs/screenshots/` & complete MCA documentation + 6 assignment documents in `docs/assignments/`
+- [x] Enhancement: Customer-specific **A.R. ENGINEERING** PDF template matching `Invoice_56.pdf` (by DB ID or GSTIN `27BRJPP0821M1ZH`), all other customers unchanged
 
 ## Remaining Item Requiring User Input
 

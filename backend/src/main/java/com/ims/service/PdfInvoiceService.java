@@ -1,6 +1,7 @@
 package com.ims.service;
 
 import com.ims.entity.BusinessSettings;
+import com.ims.entity.Customer;
 import com.ims.entity.GstType;
 import com.ims.entity.Invoice;
 import com.ims.entity.InvoiceItem;
@@ -9,6 +10,7 @@ import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,10 +39,20 @@ public class PdfInvoiceService {
 
     private final InvoiceService invoiceService;
     private final SettingsService settingsService;
+    private final ArEngineeringPdfTemplate arEngineeringPdfTemplate;
+
+    @Value("${app.pdf.ar-engineering-customer-id:}")
+    private String arEngineeringCustomerId;
+
+    @Value("${app.pdf.ar-engineering-gstin:27BRJPP0821M1ZH}")
+    private String arEngineeringGstin;
 
     @Transactional(readOnly = true)
     public byte[] generateInvoicePdf(Long invoiceId) {
         Invoice invoice = invoiceService.findDetailOrThrow(invoiceId);
+        if (isArEngineeringCustomer(invoice.getCustomer())) {
+            return arEngineeringPdfTemplate.generate(invoice);
+        }
         BusinessSettings company = settingsService.getEntity();
 
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -337,6 +349,25 @@ public class PdfInvoiceService {
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to generate invoice PDF: " + ex.getMessage(), ex);
         }
+    }
+
+    boolean isArEngineeringCustomer(Customer customer) {
+        if (customer == null) {
+            return false;
+        }
+        if (arEngineeringCustomerId != null && !arEngineeringCustomerId.isBlank() && customer.getId() != null) {
+            try {
+                if (Long.parseLong(arEngineeringCustomerId.trim()) == customer.getId()) {
+                    return true;
+                }
+            } catch (NumberFormatException ignored) {
+                // Ignore invalid non-numeric configuration value
+            }
+        }
+        return arEngineeringGstin != null
+                && !arEngineeringGstin.isBlank()
+                && customer.getGstin() != null
+                && arEngineeringGstin.trim().equalsIgnoreCase(customer.getGstin().trim());
     }
 
     private void addMetaRow(PdfPTable tbl, String key, String value, Font keyFont, Font valFont) {
