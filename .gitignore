@@ -1,0 +1,29 @@
+# Ignore Maven target
+backend/target/
+*.jar
+*.war
+*.class
+
+# Ignore Node / Angular build
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/
+
+# Environment & secrets
+.env
+*.env.local
+application-local.yml
+
+# Logs
+*.log
+logs/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

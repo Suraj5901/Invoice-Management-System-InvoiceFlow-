@@ -1,0 +1,24 @@
+# Local embedded H2 profile (MySQL compatibility mode) for quick demo/verification
+# when external MySQL credentials are not yet configured.
+# Production and standard development use the "dev" profile with MySQL 8.0.
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/ims_dev;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+  flyway:
+    enabled: false
+
+logging:
+  level:
+    com.ims: INFO
+    org.springframework.security: WARN

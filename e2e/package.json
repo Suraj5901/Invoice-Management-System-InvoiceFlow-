@@ -1,0 +1,12 @@
+{
+  "name": "ims-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:e2e": "node run-e2e.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.51.0"
+  }
+}
