@@ -5,6 +5,7 @@ import com.ims.entity.*;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -29,10 +30,44 @@ public class EntityMapper {
                 user.getFullName(),
                 user.getEmail(),
                 user.getActive(),
+                user.getBusiness() != null ? user.getBusiness().getId() : null,
+                user.getBusiness() != null ? user.getBusiness().getName() : null,
                 user.getRoles().stream()
                         .map(r -> r.getName().name())
                         .collect(Collectors.toSet()),
                 user.getCreatedAt()
+        );
+    }
+
+    public BusinessDtos.BusinessResponse toBusinessResponse(Business b, long invoiceCount, long userCount) {
+        return new BusinessDtos.BusinessResponse(
+                b.getId(),
+                b.getName(),
+                b.getLegalName(),
+                b.getGstin(),
+                b.getAddress(),
+                b.getCity(),
+                b.getState(),
+                b.getPincode(),
+                b.getEmail(),
+                b.getPhone(),
+                b.getWebsite(),
+                b.getLogoData(),
+                b.getBankName(),
+                b.getBankBranch(),
+                b.getBankAccountNo(),
+                b.getBankIfsc(),
+                b.getTermsAndConditions(),
+                b.getDefaultGstRate(),
+                b.getDefaultPaymentTermsDays(),
+                b.getDefaultInvoiceTemplate(),
+                b.getInvoicePrefix(),
+                b.getNextInvoiceNumber(),
+                b.getActive(),
+                invoiceCount,
+                userCount,
+                b.getCreatedAt(),
+                b.getUpdatedAt()
         );
     }
 
@@ -69,26 +104,31 @@ public class EntityMapper {
         );
     }
 
-    public SettingsDtos.BusinessSettingsResponse toSettingsResponse(BusinessSettings s) {
+    public SettingsDtos.BusinessSettingsResponse toSettingsResponse(Business b) {
         return new SettingsDtos.BusinessSettingsResponse(
-                s.getId(),
-                s.getCompanyName(),
-                s.getAddress(),
-                s.getCity(),
-                s.getState(),
-                s.getPincode(),
-                s.getPhone(),
-                s.getEmail(),
-                s.getWebsite(),
-                s.getGstin(),
-                s.getInvoicePrefix(),
-                s.getNextInvoiceNumber(),
-                s.getDefaultPaymentTermsDays(),
-                s.getBankName(),
-                s.getBankAccountNo(),
-                s.getBankIfsc(),
-                s.getTermsAndConditions(),
-                s.getUpdatedAt()
+                b.getId(),
+                b.getName(),
+                b.getLegalName(),
+                b.getAddress(),
+                b.getCity(),
+                b.getState(),
+                b.getPincode(),
+                b.getPhone(),
+                b.getEmail(),
+                b.getWebsite(),
+                b.getLogoData(),
+                b.getGstin(),
+                b.getInvoicePrefix(),
+                b.getNextInvoiceNumber(),
+                b.getDefaultGstRate(),
+                b.getDefaultPaymentTermsDays(),
+                b.getDefaultInvoiceTemplate(),
+                b.getBankName(),
+                b.getBankBranch(),
+                b.getBankAccountNo(),
+                b.getBankIfsc(),
+                b.getTermsAndConditions(),
+                b.getUpdatedAt()
         );
     }
 
@@ -115,22 +155,36 @@ public class EntityMapper {
         );
     }
 
+    public String derivePaymentStatus(Invoice inv) {
+        if (inv.getStatus() == InvoiceStatus.CANCELLED) return "CANCELLED";
+        if (inv.getStatus() == InvoiceStatus.DRAFT) return "DRAFT";
+        if (inv.getBalanceAmount().compareTo(BigDecimal.ZERO) <= 0) return "PAID";
+        if (inv.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) return "PARTIAL";
+        return "UNPAID";
+    }
+
     public InvoiceDtos.InvoiceSummaryResponse toInvoiceSummary(Invoice inv) {
         return new InvoiceDtos.InvoiceSummaryResponse(
                 inv.getId(),
+                inv.getBusiness().getId(),
+                inv.getBusiness().getName(),
                 inv.getInvoiceNumber(),
                 inv.getCustomer().getId(),
                 inv.getCustomer().getName(),
+                inv.getCustomer().getGstin(),
                 inv.getCustomer().getState(),
                 inv.getGstType(),
+                inv.getInvoiceTemplate(),
                 inv.getInvoiceDate(),
                 inv.getDueDate(),
                 inv.getStatus(),
+                derivePaymentStatus(inv),
                 inv.getTaxableAmount(),
                 inv.getTotalTax(),
                 inv.getGrandTotal(),
                 inv.getPaidAmount(),
                 inv.getBalanceAmount(),
+                inv.getCreatedBy() != null ? inv.getCreatedBy().getFullName() : "System",
                 inv.getCreatedAt()
         );
     }
@@ -153,9 +207,14 @@ public class EntityMapper {
 
     public InvoiceDtos.InvoiceDetailResponse toInvoiceDetail(Invoice inv, List<Payment> payments) {
         Customer c = inv.getCustomer();
+        Business b = inv.getBusiness();
         return new InvoiceDtos.InvoiceDetailResponse(
                 inv.getId(),
+                b.getId(),
+                b.getName(),
                 inv.getInvoiceNumber(),
+                inv.getChallanNo(),
+                inv.getInvoiceTemplate(),
                 c.getId(),
                 c.getName(),
                 c.getEmail(),
@@ -165,12 +224,26 @@ public class EntityMapper {
                 c.getState(),
                 c.getPincode(),
                 c.getGstin(),
+                firstNonBlank(inv.getSellerName(), b.getName()),
+                firstNonBlank(inv.getSellerLegalName(), b.getLegalName()),
+                firstNonBlank(inv.getSellerGstin(), b.getGstin()),
+                firstNonBlank(inv.getSellerAddress(), b.getAddress()),
+                firstNonBlank(inv.getSellerCity(), b.getCity()),
                 inv.getSellerState(),
+                firstNonBlank(inv.getSellerPincode(), b.getPincode()),
+                firstNonBlank(inv.getSellerEmail(), b.getEmail()),
+                firstNonBlank(inv.getSellerPhone(), b.getPhone()),
+                firstNonBlank(inv.getSellerBankName(), b.getBankName()),
+                firstNonBlank(inv.getSellerBankBranch(), b.getBankBranch()),
+                firstNonBlank(inv.getSellerBankAccountNo(), b.getBankAccountNo()),
+                firstNonBlank(inv.getSellerBankIfsc(), b.getBankIfsc()),
+                firstNonBlank(inv.getSellerTerms(), b.getTermsAndConditions()),
                 inv.getPlaceOfSupply(),
                 inv.getGstType(),
                 inv.getInvoiceDate(),
                 inv.getDueDate(),
                 inv.getStatus(),
+                derivePaymentStatus(inv),
                 inv.getSubtotal(),
                 inv.getTotalDiscount(),
                 inv.getTaxableAmount(),
@@ -188,5 +261,9 @@ public class EntityMapper {
                 inv.getCreatedAt(),
                 inv.getUpdatedAt()
         );
+    }
+
+    private String firstNonBlank(String snapshot, String fallback) {
+        return (snapshot != null && !snapshot.isBlank()) ? snapshot : fallback;
     }
 }

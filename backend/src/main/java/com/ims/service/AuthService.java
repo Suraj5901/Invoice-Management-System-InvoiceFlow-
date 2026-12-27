@@ -27,15 +27,18 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final EntityMapper mapper;
 
+    @Transactional(readOnly = true)
     public AuthDtos.AuthResponse login(AuthDtos.LoginRequest request) {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.username().trim(), request.password())
         );
 
         UserDetails userDetails = (UserDetails) authentication.getPrincipal();
-        String token = jwtService.generateToken(userDetails);
         User user = userRepository.findByUsernameIgnoreCase(userDetails.getUsername())
                 .orElseThrow(() -> new BadRequestException("User account not found"));
+
+        Long businessId = user.getBusiness() != null ? user.getBusiness().getId() : null;
+        String token = jwtService.generateToken(userDetails, businessId);
 
         return new AuthDtos.AuthResponse(
                 token,

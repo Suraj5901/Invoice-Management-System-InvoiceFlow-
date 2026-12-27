@@ -9,15 +9,20 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
 
-    boolean existsByProductCodeIgnoreCase(String productCode);
-    boolean existsByProductCodeIgnoreCaseAndIdNot(String productCode, Long id);
+    Optional<Product> findByIdAndBusinessId(Long id, Long businessId);
+
+    boolean existsByBusinessIdAndProductCodeIgnoreCase(Long businessId, String productCode);
+
+    boolean existsByBusinessIdAndProductCodeIgnoreCaseAndIdNot(Long businessId, String productCode, Long id);
 
     @Query("""
             SELECT p FROM Product p
-            WHERE (:active IS NULL OR p.active = :active)
+            WHERE p.business.id = :businessId
+              AND (:active IS NULL OR p.active = :active)
               AND (:gstRate IS NULL OR p.gstRate = :gstRate)
               AND (:search IS NULL OR :search = ''
                 OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -26,11 +31,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
                 OR LOWER(COALESCE(p.description, '')) LIKE LOWER(CONCAT('%', :search, '%')))
             """)
     Page<Product> searchProducts(
+            @Param("businessId") Long businessId,
             @Param("search") String search,
             @Param("gstRate") BigDecimal gstRate,
             @Param("active") Boolean active,
             Pageable pageable
     );
 
-    List<Product> findByActiveTrueOrderByNameAsc();
+    List<Product> findByBusinessIdAndActiveTrueOrderByNameAsc(Long businessId);
 }

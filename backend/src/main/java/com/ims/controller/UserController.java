@@ -3,7 +3,6 @@ package com.ims.controller;
 import com.ims.dto.AuthDtos;
 import com.ims.dto.PageResponse;
 import com.ims.service.UserService;
-import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -12,23 +11,25 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/users")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
-@Tag(name = "Users", description = "Admin-only user and role management")
+@PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
+@Tag(name = "Users", description = "Tenant-scoped user management and password reset")
 public class UserController {
 
     private final UserService userService;
 
     @GetMapping
-    @Operation(summary = "List users with pagination and search")
     public ResponseEntity<PageResponse<AuthDtos.UserResponse>> list(
+            @RequestParam(required = false) Long businessId,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return ResponseEntity.ok(userService.getUsers(search, page, size));
+        return ResponseEntity.ok(userService.getUsers(businessId, search, page, size));
     }
 
     @GetMapping("/{id}")
@@ -47,6 +48,15 @@ public class UserController {
             @Valid @RequestBody AuthDtos.UserUpdateRequest request
     ) {
         return ResponseEntity.ok(userService.updateUser(id, request));
+    }
+
+    @PostMapping("/{id}/reset-password")
+    public ResponseEntity<Map<String, String>> resetPassword(
+            @PathVariable Long id,
+            @Valid @RequestBody AuthDtos.ResetPasswordRequest request
+    ) {
+        userService.resetPassword(id, request);
+        return ResponseEntity.ok(Map.of("message", "Password reset successfully"));
     }
 
     @DeleteMapping("/{id}")

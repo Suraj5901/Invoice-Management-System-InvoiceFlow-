@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { MatSidenavModule } from '@angular/material/sidenav';
@@ -15,21 +15,15 @@ interface NavItem {
   label: string;
   icon: string;
   route: string;
-  adminOnly?: boolean;
+  exactOptions: { exact: boolean };
 }
 
 @Component({
   selector: 'app-layout',
   standalone: true,
   imports: [
-    CommonModule,
-    RouterModule,
-    MatSidenavModule,
-    MatToolbarModule,
-    MatIconModule,
-    MatButtonModule,
-    MatMenuModule,
-    MatDividerModule
+    CommonModule, RouterModule, MatSidenavModule, MatToolbarModule,
+    MatIconModule, MatButtonModule, MatMenuModule, MatDividerModule
   ],
   template: `
     <mat-sidenav-container class="app-shell">
@@ -38,39 +32,34 @@ interface NavItem {
                    [mode]="isMobile() ? 'over' : 'side'"
                    [opened]="!isMobile()">
         <div class="brand">
-          <div class="brand-icon">
-            <mat-icon>receipt_long</mat-icon>
-          </div>
-          <div>
+          <div class="brand-icon"><mat-icon>receipt_long</mat-icon></div>
+          <div style="overflow:hidden;">
             <div class="brand-name">InvoiceFlow</div>
-            <div class="brand-tag">GST Billing System</div>
+            <div class="brand-tag">{{ auth.isSuperAdmin() ? 'Multi-Tenant Admin' : auth.businessName() }}</div>
           </div>
         </div>
 
         <nav class="sidebar-nav">
-          <div class="nav-section">Main</div>
-          <ng-container *ngFor="let item of mainNav">
-            <a *ngIf="!item.adminOnly || auth.isAdmin()"
-               [routerLink]="item.route"
-               routerLinkActive="active"
-               (click)="isMobile() && drawer.close()"
-               class="nav-item">
-              <mat-icon>{{ item.icon }}</mat-icon>
-              <span>{{ item.label }}</span>
-            </a>
-          </ng-container>
+          <div class="nav-section">{{ roleLabel() }}</div>
+          <a *ngFor="let item of navItems(); trackBy: trackByRoute"
+             [routerLink]="item.route"
+             routerLinkActive="active"
+             [routerLinkActiveOptions]="item.exactOptions"
+             (click)="isMobile() && drawer.close()"
+             class="nav-item">
+            <mat-icon>{{ item.icon }}</mat-icon>
+            <span>{{ item.label }}</span>
+          </a>
 
-          <ng-container *ngIf="auth.isAdmin()">
-            <div class="nav-section">Analytics & Admin</div>
-            <a *ngFor="let item of adminNav"
-               [routerLink]="item.route"
-               routerLinkActive="active"
-               (click)="isMobile() && drawer.close()"
-               class="nav-item">
-              <mat-icon>{{ item.icon }}</mat-icon>
-              <span>{{ item.label }}</span>
-            </a>
-          </ng-container>
+          <mat-divider style="margin:12px 0;border-color:rgba(255,255,255,0.08);"></mat-divider>
+          <a class="nav-item" (click)="openChangePassword()" style="cursor:pointer;">
+            <mat-icon>lock_reset</mat-icon>
+            <span>Profile / Password</span>
+          </a>
+          <a class="nav-item logout-link" (click)="auth.logout()" style="cursor:pointer;">
+            <mat-icon>logout</mat-icon>
+            <span>Logout</span>
+          </a>
         </nav>
 
         <div class="sidebar-footer">
@@ -78,7 +67,7 @@ interface NavItem {
             <div class="avatar">{{ initials() }}</div>
             <div class="user-info">
               <div class="user-name">{{ auth.currentUser()?.fullName }}</div>
-              <div class="user-role">{{ auth.isAdmin() ? 'Administrator' : 'Staff Member' }}</div>
+              <div class="user-role">{{ roleLabel() }}</div>
             </div>
           </div>
         </div>
@@ -89,10 +78,15 @@ interface NavItem {
           <button mat-icon-button (click)="drawer.toggle()" aria-label="Toggle navigation">
             <mat-icon>menu</mat-icon>
           </button>
-          <span class="topbar-title">Invoice Management System</span>
+
+          <div class="biz-chip" [class.super]="auth.isSuperAdmin()">
+            <mat-icon>{{ auth.isSuperAdmin() ? 'admin_panel_settings' : 'business' }}</mat-icon>
+            <span>{{ auth.businessName() }}</span>
+          </div>
+
           <span class="spacer"></span>
 
-          <button mat-flat-button class="btn-primary quick-btn" routerLink="/invoices/new">
+          <button *ngIf="!auth.isSuperAdmin()" mat-flat-button class="btn-primary quick-btn" routerLink="/invoices/new">
             <mat-icon>add</mat-icon>
             <span>New Invoice</span>
           </button>
@@ -106,6 +100,7 @@ interface NavItem {
             <div class="menu-header">
               <div class="fw-600">{{ auth.currentUser()?.fullName }}</div>
               <div class="text-muted" style="font-size:12px;">{{ auth.currentUser()?.email }}</div>
+              <div class="text-muted" style="font-size:11px;margin-top:2px;">{{ auth.businessName() }}</div>
             </div>
             <mat-divider></mat-divider>
             <button mat-menu-item (click)="openChangePassword()">
@@ -126,11 +121,9 @@ interface NavItem {
     </mat-sidenav-container>
   `,
   styles: [`
-    .app-shell {
-      height: 100vh;
-    }
+    .app-shell { height: 100vh; }
     .app-sidebar {
-      width: 256px;
+      width: 260px;
       background: var(--ims-sidebar-bg);
       color: #e2e8f0;
       border-right: none;
@@ -142,7 +135,7 @@ interface NavItem {
       align-items: center;
       gap: 12px;
       padding: 20px 20px 18px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
     }
     .brand-icon {
       width: 40px;
@@ -153,30 +146,24 @@ interface NavItem {
       align-items: center;
       justify-content: center;
       color: #fff;
-      box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
+      flex-shrink: 0;
     }
-    .brand-name {
-      font-size: 17px;
-      font-weight: 700;
-      color: #fff;
-      letter-spacing: -0.02em;
-    }
+    .brand-name { font-size: 17px; font-weight: 700; color: #fff; letter-spacing: -0.02em; }
     .brand-tag {
       font-size: 11px;
       color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .sidebar-nav {
-      padding: 14px 12px;
-      flex: 1;
-      overflow-y: auto;
-    }
+    .sidebar-nav { padding: 14px 12px; flex: 1; overflow-y: auto; }
     .nav-section {
       font-size: 10.5px;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: #64748b;
-      padding: 12px 12px 6px;
+      padding: 8px 12px 6px;
     }
     .nav-item {
       display: flex;
@@ -190,153 +177,102 @@ interface NavItem {
       font-size: 13.5px;
       font-weight: 500;
       transition: background 0.15s, color 0.15s;
-
-      mat-icon {
-        font-size: 20px;
-        width: 20px;
-        height: 20px;
-        color: #94a3b8;
-      }
-
-      &:hover {
-        background: var(--ims-sidebar-hover);
-        color: #ffffff;
-        mat-icon { color: #e2e8f0; }
-      }
-
-      &.active {
-        background: var(--ims-primary);
-        color: #ffffff;
-        box-shadow: 0 2px 8px rgba(79, 70, 229, 0.45);
-        mat-icon { color: #ffffff; }
-      }
+      mat-icon { font-size: 20px; width: 20px; height: 20px; color: #94a3b8; }
+      &:hover { background: var(--ims-sidebar-hover); color: #fff; mat-icon { color: #e2e8f0; } }
+      &.active { background: var(--ims-primary); color: #fff; mat-icon { color: #fff; } }
+      &.logout-link:hover { background: rgba(185,28,28,0.2); color: #fecaca; mat-icon { color: #fca5a5; } }
     }
-    .sidebar-footer {
-      padding: 14px 16px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .user-card {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
+    .sidebar-footer { padding: 14px 16px; border-top: 1px solid rgba(255,255,255,0.08); }
+    .user-card { display: flex; align-items: center; gap: 10px; }
     .avatar {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: #334155;
-      color: #f8fafc;
-      font-weight: 600;
-      font-size: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+      width: 34px; height: 34px; border-radius: 50%; background: #334155; color: #f8fafc;
+      font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .user-info {
-      overflow: hidden;
+    .user-info { overflow: hidden; }
+    .user-name { font-size: 12.5px; font-weight: 600; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .user-role { font-size: 11px; color: #94a3b8; }
+    .app-topbar { background: #fff; border-bottom: 1px solid var(--ims-border); position: sticky; top: 0; z-index: 20; height: 60px; gap: 10px; }
+    .biz-chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 14px; border-radius: 999px;
+      background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe;
+      font-size: 13.5px; font-weight: 700;
+      mat-icon { font-size: 18px; width: 18px; height: 18px; }
+      &.super { background: #fef3c7; color: #92400e; border-color: #fde68a; }
     }
-    .user-name {
-      font-size: 12.5px;
-      font-weight: 600;
-      color: #f8fafc;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .user-role {
-      font-size: 11px;
-      color: #94a3b8;
-    }
-    .app-topbar {
-      background: #ffffff;
-      border-bottom: 1px solid var(--ims-border);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      height: 60px;
-      gap: 8px;
-    }
-    .topbar-title {
-      font-size: 15px;
-      font-weight: 600;
-      color: #334155;
-    }
-    .spacer {
-      flex: 1;
-    }
-    .quick-btn {
-      border-radius: 8px;
-      margin-right: 8px;
-    }
+    .spacer { flex: 1; }
+    .quick-btn { border-radius: 8px; margin-right: 4px; }
     .profile-trigger {
-      display: inline-flex;
-      align-items: center;
-      ::ng-deep .mdc-button__label {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      }
-      mat-icon {
-        margin: 0 !important;
-        order: 3;
-      }
+      display: inline-flex; align-items: center;
+      ::ng-deep .mdc-button__label { display: inline-flex; align-items: center; gap: 6px; }
+      mat-icon { margin: 0 !important; order: 3; }
     }
     .mini-avatar {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: var(--ims-primary-light);
-      color: var(--ims-primary);
-      font-size: 11px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+      width: 28px; height: 28px; border-radius: 50%; background: var(--ims-primary-light); color: var(--ims-primary);
+      font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
     }
-    .profile-name {
-      font-size: 13px;
-      font-weight: 500;
-    }
-    .menu-header {
-      padding: 10px 16px;
-    }
-    .app-content {
-      min-height: calc(100vh - 60px);
-      background: var(--ims-bg);
-    }
+    .profile-name { font-size: 13px; font-weight: 500; }
+    .menu-header { padding: 10px 16px; }
+    .app-content { min-height: calc(100vh - 60px); background: var(--ims-bg); }
     @media (max-width: 900px) {
-      .topbar-title, .profile-name, .quick-btn span {
-        display: none;
-      }
+      .profile-name, .quick-btn span { display: none; }
+      .biz-chip { font-size: 12px; padding: 4px 10px; }
     }
   `]
 })
 export class LayoutComponent {
   isMobile = signal(window.innerWidth < 960);
 
-  mainNav: NavItem[] = [
-    { label: 'Dashboard', icon: 'dashboard', route: '/dashboard' },
-    { label: 'Customers', icon: 'groups', route: '/customers' },
-    { label: 'Products', icon: 'inventory_2', route: '/products' },
-    { label: 'Invoices', icon: 'description', route: '/invoices' },
-    { label: 'Payments', icon: 'payments', route: '/payments' }
-  ];
+  readonly roleLabel = computed(() => {
+    if (this.auth.isSuperAdmin()) return 'Super Admin';
+    if (this.auth.isBusinessAdmin()) return 'Business Admin';
+    return 'Business Staff';
+  });
 
-  adminNav: NavItem[] = [
-    { label: 'Sales Reports', icon: 'bar_chart', route: '/reports/sales' },
-    { label: 'Pending Payments', icon: 'pending_actions', route: '/reports/pending' },
-    { label: 'Users', icon: 'manage_accounts', route: '/users' },
-    { label: 'Business Settings', icon: 'settings', route: '/settings' }
-  ];
+  readonly navItems = computed<NavItem[]>(() => {
+    if (this.auth.isSuperAdmin()) {
+      return [
+        { label: 'Dashboard', icon: 'dashboard', route: '/dashboard', exactOptions: { exact: true } },
+        { label: 'Business Management', icon: 'business', route: '/businesses', exactOptions: { exact: false } },
+        { label: 'User Management', icon: 'manage_accounts', route: '/users', exactOptions: { exact: false } },
+        { label: 'Invoice History', icon: 'history', route: '/invoices', exactOptions: { exact: false } },
+        { label: 'System Reports', icon: 'bar_chart', route: '/reports/sales', exactOptions: { exact: false } }
+      ];
+    }
+    if (this.auth.isBusinessAdmin()) {
+      return [
+        { label: 'Dashboard', icon: 'dashboard', route: '/dashboard', exactOptions: { exact: true } },
+        { label: 'Customers', icon: 'groups', route: '/customers', exactOptions: { exact: false } },
+        { label: 'Products', icon: 'inventory_2', route: '/products', exactOptions: { exact: false } },
+        { label: 'Create Invoice', icon: 'add_circle_outline', route: '/invoices/new', exactOptions: { exact: true } },
+        { label: 'Invoice History', icon: 'history', route: '/invoices', exactOptions: { exact: false } },
+        { label: 'Payments', icon: 'payments', route: '/payments', exactOptions: { exact: false } },
+        { label: 'Reports', icon: 'bar_chart', route: '/reports/sales', exactOptions: { exact: false } },
+        { label: 'Pending Payments', icon: 'pending_actions', route: '/reports/pending', exactOptions: { exact: false } },
+        { label: 'Business Settings', icon: 'settings', route: '/settings', exactOptions: { exact: false } },
+        { label: 'User Management', icon: 'manage_accounts', route: '/users', exactOptions: { exact: false } }
+      ];
+    }
+    return [
+      { label: 'Dashboard', icon: 'dashboard', route: '/dashboard', exactOptions: { exact: true } },
+      { label: 'Customers', icon: 'groups', route: '/customers', exactOptions: { exact: false } },
+      { label: 'Products', icon: 'inventory_2', route: '/products', exactOptions: { exact: false } },
+      { label: 'Create Invoice', icon: 'add_circle_outline', route: '/invoices/new', exactOptions: { exact: true } },
+      { label: 'Invoice History', icon: 'history', route: '/invoices', exactOptions: { exact: false } }
+    ];
+  });
+
+  readonly initials = computed(() => {
+    const name = this.auth.currentUser()?.fullName || 'U';
+    return name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+  });
 
   constructor(public auth: AuthService, private dialog: MatDialog) {
     window.addEventListener('resize', () => this.isMobile.set(window.innerWidth < 960));
   }
 
-  initials(): string {
-    const name = this.auth.currentUser()?.fullName || 'U';
-    return name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+  trackByRoute(_index: number, item: NavItem): string {
+    return item.route;
   }
 
   openChangePassword(): void {

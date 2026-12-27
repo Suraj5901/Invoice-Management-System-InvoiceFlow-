@@ -109,8 +109,8 @@ import { InrPipe } from '../../shared/pipes/inr.pipe';
               </td>
             </ng-container>
 
-            <tr mat-header-row *matHeaderRowDef="displayedColumns()"></tr>
-            <tr mat-row *matRowDef="let row; columns: displayedColumns();"></tr>
+            <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
           </table>
         </div>
 
@@ -141,21 +141,20 @@ export class PaymentsComponent implements OnInit {
   page = 0;
   size = 10;
   total = 0;
+  displayedColumns: string[];
 
   constructor(
     private api: ApiService,
     public auth: AuthService,
     private notify: NotificationService,
     private dialog: MatDialog
-  ) {}
+  ) {
+    const base = ['paymentDate', 'invoiceNumber', 'customerName', 'paymentMethod', 'reference', 'recordedBy', 'amount'];
+    this.displayedColumns = this.auth.isAdmin() ? [...base, 'actions'] : base;
+  }
 
   ngOnInit(): void {
     this.reload(0);
-  }
-
-  displayedColumns(): string[] {
-    const base = ['paymentDate', 'invoiceNumber', 'customerName', 'paymentMethod', 'reference', 'recordedBy', 'amount'];
-    return this.auth.isAdmin() ? [...base, 'actions'] : base;
   }
 
   reload(page: number): void {

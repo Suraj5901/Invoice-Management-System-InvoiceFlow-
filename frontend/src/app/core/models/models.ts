@@ -7,14 +7,48 @@ export interface PageResponse<T> {
   last: boolean;
 }
 
+export type InvoiceTemplateType = 'PROFESSIONAL_BLUE' | 'AR_ENGINEERING_CLASSIC';
+
 export interface User {
   id: number;
   username: string;
   fullName: string;
   email: string;
   active: boolean;
+  businessId?: number | null;
+  businessName?: string | null;
   roles: string[];
   createdAt?: string;
+}
+
+export interface Business {
+  id: number;
+  name: string;
+  legalName?: string;
+  gstin?: string;
+  address: string;
+  city: string;
+  state: string;
+  pincode?: string;
+  email?: string;
+  phone?: string;
+  website?: string;
+  logoData?: string;
+  bankName?: string;
+  bankBranch?: string;
+  bankAccountNo?: string;
+  bankIfsc?: string;
+  termsAndConditions?: string;
+  defaultGstRate: number;
+  defaultPaymentTermsDays: number;
+  defaultInvoiceTemplate: InvoiceTemplateType;
+  invoicePrefix: string;
+  nextInvoiceNumber: number;
+  active: boolean;
+  invoiceCount: number;
+  userCount: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface AuthResponse {
@@ -91,19 +125,25 @@ export interface InvoiceItemResponse {
 
 export interface InvoiceSummary {
   id: number;
+  businessId: number;
+  businessName: string;
   invoiceNumber: string;
   customerId: number;
   customerName: string;
+  customerGstin?: string;
   customerState: string;
   gstType: GstType;
+  invoiceTemplate: InvoiceTemplateType;
   invoiceDate: string;
   dueDate: string;
   status: InvoiceStatus;
+  paymentStatus: string;
   taxableAmount: number;
   totalTax: number;
   grandTotal: number;
   paidAmount: number;
   balanceAmount: number;
+  createdByName: string;
   createdAt: string;
 }
 
@@ -123,7 +163,11 @@ export interface Payment {
 
 export interface InvoiceDetail {
   id: number;
+  businessId: number;
+  businessName: string;
   invoiceNumber: string;
+  challanNo?: string;
+  invoiceTemplate: InvoiceTemplateType;
   customerId: number;
   customerName: string;
   customerEmail?: string;
@@ -133,12 +177,26 @@ export interface InvoiceDetail {
   customerState: string;
   customerPincode?: string;
   customerGstin?: string;
+  sellerName: string;
+  sellerLegalName?: string;
+  sellerGstin?: string;
+  sellerAddress?: string;
+  sellerCity?: string;
   sellerState: string;
+  sellerPincode?: string;
+  sellerEmail?: string;
+  sellerPhone?: string;
+  sellerBankName?: string;
+  sellerBankBranch?: string;
+  sellerBankAccountNo?: string;
+  sellerBankIfsc?: string;
+  sellerTerms?: string;
   placeOfSupply: string;
   gstType: GstType;
   invoiceDate: string;
   dueDate: string;
   status: InvoiceStatus;
+  paymentStatus: string;
   subtotal: number;
   totalDiscount: number;
   taxableAmount: number;
@@ -175,6 +233,7 @@ export interface InvoiceTaxPreview {
 export interface BusinessSettings {
   id: number;
   companyName: string;
+  legalName?: string;
   address: string;
   city: string;
   state: string;
@@ -182,11 +241,15 @@ export interface BusinessSettings {
   phone?: string;
   email?: string;
   website?: string;
+  logoData?: string;
   gstin?: string;
   invoicePrefix: string;
   nextInvoiceNumber: number;
+  defaultGstRate: number;
   defaultPaymentTermsDays: number;
+  defaultInvoiceTemplate: InvoiceTemplateType;
   bankName?: string;
+  bankBranch?: string;
   bankAccountNo?: string;
   bankIfsc?: string;
   termsAndConditions?: string;
@@ -200,9 +263,24 @@ export interface MonthlySalesPoint {
   totalTax: number;
 }
 
+export interface BusinessSummaryStat {
+  businessId: number;
+  businessName: string;
+  gstin?: string;
+  active: boolean;
+  invoiceCount: number;
+  totalSales: number;
+  pendingAmount: number;
+}
+
 export interface DashboardData {
+  scope: 'SYSTEM' | 'BUSINESS' | 'STAFF';
+  businessName: string;
+  totalBusinesses: number;
+  activeBusinesses: number;
   totalInvoices: number;
   totalSales: number;
+  monthlySalesTotal: number;
   totalPaymentsReceived: number;
   pendingPayments: number;
   totalCustomers: number;
@@ -212,6 +290,7 @@ export interface DashboardData {
   draftInvoices: number;
   monthlySales: MonthlySalesPoint[];
   recentInvoices: InvoiceSummary[];
+  businessStats: BusinessSummaryStat[];
 }
 
 export interface SalesReportRow {

@@ -124,8 +124,8 @@ import { InrPipe } from '../../shared/pipes/inr.pipe';
                 </button>
               </td>
             </ng-container>
-            <tr mat-header-row *matHeaderRowDef="displayedColumns()"></tr>
-            <tr mat-row *matRowDef="let row; columns: displayedColumns();"></tr>
+            <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
           </table>
         </div>
 
@@ -157,21 +157,20 @@ export class ProductsComponent implements OnInit {
   page = 0;
   size = 10;
   total = 0;
+  displayedColumns: string[];
 
   constructor(
     private api: ApiService,
     public auth: AuthService,
     private notify: NotificationService,
     private dialog: MatDialog
-  ) {}
+  ) {
+    const base = ['productCode', 'name', 'hsn', 'unitPrice', 'gstRate', 'status'];
+    this.displayedColumns = this.auth.isAdmin() ? [...base, 'actions'] : base;
+  }
 
   ngOnInit(): void {
     this.reload(0);
-  }
-
-  displayedColumns(): string[] {
-    const base = ['productCode', 'name', 'hsn', 'unitPrice', 'gstRate', 'status'];
-    return this.auth.isAdmin() ? [...base, 'actions'] : base;
   }
 
   reload(page: number): void {

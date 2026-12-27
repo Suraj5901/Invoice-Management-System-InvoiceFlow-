@@ -3,7 +3,6 @@ package com.ims.controller;
 import com.ims.dto.PageResponse;
 import com.ims.dto.ProductDtos;
 import com.ims.service.ProductService;
-import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -18,60 +17,75 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/products")
 @RequiredArgsConstructor
-@Tag(name = "Products", description = "Product catalog and GST rate configuration")
+@Tag(name = "Products", description = "Tenant-scoped product catalog and GST rate configuration")
 public class ProductController {
 
     private final ProductService productService;
 
     @GetMapping
-    @Operation(summary = "Search and paginate products")
     public ResponseEntity<PageResponse<ProductDtos.ProductResponse>> list(
+            @RequestParam(required = false) Long businessId,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) BigDecimal gstRate,
             @RequestParam(required = false) Boolean active,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return ResponseEntity.ok(productService.getProducts(search, gstRate, active, page, size));
+        return ResponseEntity.ok(productService.getProducts(businessId, search, gstRate, active, page, size));
     }
 
     @GetMapping("/active")
-    @Operation(summary = "List all active products for invoice line item selection")
-    public ResponseEntity<List<ProductDtos.ProductResponse>> listActive() {
-        return ResponseEntity.ok(productService.getActiveProducts());
+    public ResponseEntity<List<ProductDtos.ProductResponse>> listActive(
+            @RequestParam(required = false) Long businessId
+    ) {
+        return ResponseEntity.ok(productService.getActiveProducts(businessId));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ProductDtos.ProductResponse> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(productService.getProductById(id));
+    public ResponseEntity<ProductDtos.ProductResponse> getById(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long businessId
+    ) {
+        return ResponseEntity.ok(productService.getProductById(id, businessId));
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ProductDtos.ProductResponse> create(@Valid @RequestBody ProductDtos.ProductRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(productService.createProduct(request));
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
+    public ResponseEntity<ProductDtos.ProductResponse> create(
+            @RequestParam(required = false) Long businessId,
+            @Valid @RequestBody ProductDtos.ProductRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(productService.createProduct(businessId, request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
     public ResponseEntity<ProductDtos.ProductResponse> update(
             @PathVariable Long id,
+            @RequestParam(required = false) Long businessId,
             @Valid @RequestBody ProductDtos.ProductRequest request
     ) {
-        return ResponseEntity.ok(productService.updateProduct(id, request));
+        return ResponseEntity.ok(productService.updateProduct(id, businessId, request));
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> toggleStatus(@PathVariable Long id, @RequestParam boolean active) {
-        productService.toggleStatus(id, active);
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
+    public ResponseEntity<Void> toggleStatus(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long businessId,
+            @RequestParam boolean active
+    ) {
+        productService.toggleStatus(id, businessId, active);
         return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        productService.deleteProduct(id);
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
+    public ResponseEntity<Void> delete(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long businessId
+    ) {
+        productService.deleteProduct(id, businessId);
         return ResponseEntity.noContent().build();
     }
 }

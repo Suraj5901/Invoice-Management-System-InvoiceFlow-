@@ -16,9 +16,24 @@ public final class ReportDtos {
             BigDecimal totalTax
     ) {}
 
+    public record BusinessSummaryStat(
+            Long businessId,
+            String businessName,
+            String gstin,
+            boolean active,
+            long invoiceCount,
+            BigDecimal totalSales,
+            BigDecimal pendingAmount
+    ) {}
+
     public record DashboardResponse(
+            String scope, // SYSTEM | BUSINESS | STAFF
+            String businessName,
+            long totalBusinesses,
+            long activeBusinesses,
             long totalInvoices,
             BigDecimal totalSales,
+            BigDecimal monthlySalesTotal,
             BigDecimal totalPaymentsReceived,
             BigDecimal pendingPayments,
             long totalCustomers,
@@ -27,7 +42,8 @@ public final class ReportDtos {
             long overdueInvoices,
             long draftInvoices,
             List<MonthlySalesPoint> monthlySales,
-            List<InvoiceDtos.InvoiceSummaryResponse> recentInvoices
+            List<InvoiceDtos.InvoiceSummaryResponse> recentInvoices,
+            List<BusinessSummaryStat> businessStats
     ) {}
 
     public record SalesReportRow(

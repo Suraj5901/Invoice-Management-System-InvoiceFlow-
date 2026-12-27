@@ -8,12 +8,16 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
+    Optional<Customer> findByIdAndBusinessId(Long id, Long businessId);
+
     @Query("""
             SELECT c FROM Customer c
-            WHERE (:active IS NULL OR c.active = :active)
+            WHERE c.business.id = :businessId
+              AND (:active IS NULL OR c.active = :active)
               AND (:state IS NULL OR :state = '' OR LOWER(c.state) = LOWER(:state))
               AND (:search IS NULL OR :search = ''
                 OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -23,13 +27,14 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
                 OR LOWER(COALESCE(c.gstin, '')) LIKE LOWER(CONCAT('%', :search, '%')))
             """)
     Page<Customer> searchCustomers(
+            @Param("businessId") Long businessId,
             @Param("search") String search,
             @Param("state") String state,
             @Param("active") Boolean active,
             Pageable pageable
     );
 
-    List<Customer> findByActiveTrueOrderByNameAsc();
+    List<Customer> findByBusinessIdAndActiveTrueOrderByNameAsc(Long businessId);
 
-    long countByActiveTrue();
+    long countByBusinessIdAndActiveTrue(Long businessId);
 }

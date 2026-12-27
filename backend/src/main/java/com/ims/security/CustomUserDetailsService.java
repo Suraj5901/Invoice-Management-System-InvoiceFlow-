@@ -1,5 +1,6 @@
 package com.ims.security;
 
+import com.ims.entity.RoleName;
 import com.ims.entity.User;
 import com.ims.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -8,6 +9,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -18,9 +20,16 @@ public class CustomUserDetailsService implements UserDetailsService {
     private final UserRepository userRepository;
 
     @Override
+    @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         User user = userRepository.findByUsernameIgnoreCase(username)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
+
+        boolean isSuperAdmin = user.getRoles().stream()
+                .anyMatch(r -> r.getName() == RoleName.ROLE_SUPER_ADMIN);
+        boolean businessActive = isSuperAdmin
+                || (user.getBusiness() != null && Boolean.TRUE.equals(user.getBusiness().getActive()));
+        boolean enabled = Boolean.TRUE.equals(user.getActive()) && businessActive;
 
         List<SimpleGrantedAuthority> authorities = user.getRoles().stream()
                 .map(r -> new SimpleGrantedAuthority(r.getName().name()))
@@ -29,7 +38,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         return org.springframework.security.core.userdetails.User.builder()
                 .username(user.getUsername())
                 .password(user.getPasswordHash())
-                .disabled(!Boolean.TRUE.equals(user.getActive()))
+                .disabled(!enabled)
                 .authorities(authorities)
                 .build();
     }

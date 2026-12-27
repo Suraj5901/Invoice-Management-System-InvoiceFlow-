@@ -59,6 +59,19 @@ import { InrPipe } from '../../shared/pipes/inr.pipe';
               <mat-label>Due Date</mat-label>
               <input matInput type="date" formControlName="dueDate" />
             </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Challan No. (Optional)</mat-label>
+              <input matInput formControlName="challanNo" placeholder="e.g. 10,11,13,14,15" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Invoice Template</mat-label>
+              <mat-select formControlName="invoiceTemplate">
+                <mat-option value="PROFESSIONAL_BLUE">Professional Blue</mat-option>
+                <mat-option value="AR_ENGINEERING_CLASSIC">A.R. ENGINEERING Classic (B&amp;W)</mat-option>
+              </mat-select>
+            </mat-form-field>
           </div>
 
           <div *ngIf="selectedCustomer && settings" class="gst-banner" [ngClass]="isIntraState() ? 'intra' : 'inter'">
@@ -282,6 +295,8 @@ export class InvoiceFormComponent implements OnInit {
       customerId: [null as number | null, Validators.required],
       invoiceDate: [new Date().toISOString().substring(0, 10), Validators.required],
       dueDate: [this.addDays(15), Validators.required],
+      challanNo: [''],
+      invoiceTemplate: ['PROFESSIONAL_BLUE'],
       notes: ['Thank you for your business!'],
       items: this.fb.array<FormGroup>([])
     });
@@ -295,7 +310,17 @@ export class InvoiceFormComponent implements OnInit {
     const idParam = this.route.snapshot.paramMap.get('id');
     this.editId = idParam ? Number(idParam) : null;
 
-    this.api.getSettings().subscribe({ next: s => this.settings = s });
+    this.api.getSettings().subscribe({
+      next: s => {
+        this.settings = s;
+        if (!this.editId) {
+          this.form.patchValue({
+            invoiceTemplate: s.defaultInvoiceTemplate || 'PROFESSIONAL_BLUE',
+            dueDate: this.addDays(s.defaultPaymentTermsDays || 15)
+          });
+        }
+      }
+    });
     this.api.getActiveCustomers().subscribe({
       next: cs => {
         this.customers = cs;
@@ -323,6 +348,8 @@ export class InvoiceFormComponent implements OnInit {
           customerId: inv.customerId,
           invoiceDate: inv.invoiceDate,
           dueDate: inv.dueDate,
+          challanNo: inv.challanNo || '',
+          invoiceTemplate: inv.invoiceTemplate || 'PROFESSIONAL_BLUE',
           notes: inv.notes || ''
         });
         this.onCustomerSelected(inv.customerId);
@@ -448,6 +475,8 @@ export class InvoiceFormComponent implements OnInit {
       invoiceDate: raw.invoiceDate!,
       dueDate: raw.dueDate!,
       saveAsDraft,
+      challanNo: raw.challanNo || undefined,
+      invoiceTemplate: raw.invoiceTemplate as any,
       notes: raw.notes || undefined,
       items: (raw.items || []).map((i: any) => ({
         productId: i.productId || null,

@@ -34,8 +34,9 @@ describe('AuthService', () => {
     service.login('admin', 'Admin@123').subscribe(res => {
       expect(res.token).toBe('jwt-abc');
       expect(service.isLoggedIn()).toBeTrue();
+      expect(service.isSuperAdmin()).toBeTrue();
       expect(service.isAdmin()).toBeTrue();
-      expect(service.isStaff()).toBeFalse();
+      expect(service.isBusinessStaff()).toBeFalse();
     });
 
     const req = httpMock.expectOne(`${environment.apiUrl}/auth/login`);
@@ -50,7 +51,9 @@ describe('AuthService', () => {
         fullName: 'Suraj Pal',
         email: 'admin@ims.local',
         active: true,
-        roles: ['ROLE_ADMIN']
+        businessId: null,
+        businessName: null,
+        roles: ['ROLE_SUPER_ADMIN']
       }
     });
   });

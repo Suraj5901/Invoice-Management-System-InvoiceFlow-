@@ -2,6 +2,7 @@ package com.ims.dto;
 
 import com.ims.entity.GstType;
 import com.ims.entity.InvoiceStatus;
+import com.ims.entity.InvoiceTemplateType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
@@ -35,10 +36,13 @@ public final class InvoiceDtos {
     ) {}
 
     public record InvoiceRequest(
+            Long businessId, // Strictly validated; ignored/rejected for non-SUPER_ADMIN mismatch
             @NotNull(message = "Customer is required") Long customerId,
             @NotNull(message = "Invoice date is required") LocalDate invoiceDate,
             @NotNull(message = "Due date is required") LocalDate dueDate,
             boolean saveAsDraft,
+            @Size(max = 120) String challanNo,
+            InvoiceTemplateType invoiceTemplate,
             @Size(max = 2000) String notes,
             @NotEmpty(message = "Invoice must contain at least one item")
             @Valid List<InvoiceItemRequest> items
@@ -67,25 +71,35 @@ public final class InvoiceDtos {
 
     public record InvoiceSummaryResponse(
             Long id,
+            Long businessId,
+            String businessName,
             String invoiceNumber,
             Long customerId,
             String customerName,
+            String customerGstin,
             String customerState,
             GstType gstType,
+            InvoiceTemplateType invoiceTemplate,
             LocalDate invoiceDate,
             LocalDate dueDate,
             InvoiceStatus status,
+            String paymentStatus,
             BigDecimal taxableAmount,
             BigDecimal totalTax,
             BigDecimal grandTotal,
             BigDecimal paidAmount,
             BigDecimal balanceAmount,
+            String createdByName,
             LocalDateTime createdAt
     ) {}
 
     public record InvoiceDetailResponse(
             Long id,
+            Long businessId,
+            String businessName,
             String invoiceNumber,
+            String challanNo,
+            InvoiceTemplateType invoiceTemplate,
             Long customerId,
             String customerName,
             String customerEmail,
@@ -95,12 +109,27 @@ public final class InvoiceDtos {
             String customerState,
             String customerPincode,
             String customerGstin,
+            // Immutable seller snapshot at invoice time
+            String sellerName,
+            String sellerLegalName,
+            String sellerGstin,
+            String sellerAddress,
+            String sellerCity,
             String sellerState,
+            String sellerPincode,
+            String sellerEmail,
+            String sellerPhone,
+            String sellerBankName,
+            String sellerBankBranch,
+            String sellerBankAccountNo,
+            String sellerBankIfsc,
+            String sellerTerms,
             String placeOfSupply,
             GstType gstType,
             LocalDate invoiceDate,
             LocalDate dueDate,
             InvoiceStatus status,
+            String paymentStatus,
             BigDecimal subtotal,
             BigDecimal totalDiscount,
             BigDecimal taxableAmount,

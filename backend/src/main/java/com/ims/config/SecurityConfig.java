@@ -62,17 +62,24 @@ public class SecurityConfig {
                                 "/swagger-ui.html",
                                 "/h2-console/**"
                         ).permitAll()
-                        .requestMatchers("/api/users/**").hasRole("ADMIN")
-                        .requestMatchers("/api/reports/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/settings/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/products/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/products/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PATCH, "/api/products/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/customers/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/invoices/*/cancel").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/payments/**").hasRole("ADMIN")
+                        // Business management: SUPER_ADMIN only (no public registration!)
+                        .requestMatchers("/api/businesses/**").hasRole("SUPER_ADMIN")
+                        // User management: SUPER_ADMIN & BUSINESS_ADMIN (tenant-scoped inside service)
+                        .requestMatchers("/api/users/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        // Reports: SUPER_ADMIN & BUSINESS_ADMIN
+                        .requestMatchers("/api/reports/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        // Settings (own business profile & template): BUSINESS_ADMIN (update) / SUPER_ADMIN
+                        .requestMatchers(HttpMethod.PUT, "/api/settings/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        // Product write operations: BUSINESS_ADMIN / SUPER_ADMIN (staff read-only)
+                        .requestMatchers(HttpMethod.POST, "/api/products/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/products/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/products/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        // Destructive deletes & invoice cancellation
+                        .requestMatchers(HttpMethod.DELETE, "/api/customers/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/invoices/*/cancel").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/payments/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex

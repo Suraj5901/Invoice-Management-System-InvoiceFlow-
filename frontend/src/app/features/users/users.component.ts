@@ -5,6 +5,7 @@ import { MatTableModule } from '@angular/material/table';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -13,7 +14,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { User } from '../../core/models/models';
+import { Business, User } from '../../core/models/models';
 import { UserDialogComponent } from './user-dialog.component';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 
@@ -22,14 +23,14 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
   standalone: true,
   imports: [
     CommonModule, FormsModule, MatTableModule, MatPaginatorModule, MatFormFieldModule,
-    MatInputModule, MatButtonModule, MatIconModule, MatProgressBarModule, MatTooltipModule
+    MatInputModule, MatSelectModule, MatButtonModule, MatIconModule, MatProgressBarModule, MatTooltipModule
   ],
   template: `
     <div class="page-container">
       <div class="page-header">
         <div>
           <h1>User Management</h1>
-          <p class="subtitle">Manage Admin and Staff accounts and access permissions</p>
+          <p class="subtitle">{{ auth.isSuperAdmin() ? 'Manage platform admins, business admins, and staff accounts' : 'Manage staff accounts for ' + auth.businessName() }}</p>
         </div>
         <button mat-flat-button class="btn-primary" (click)="openDialog(null)">
           <mat-icon>person_add</mat-icon> Add User
@@ -42,6 +43,13 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
             <mat-label>Search users</mat-label>
             <mat-icon matPrefix style="margin-right:6px;color:#94a3b8;">search</mat-icon>
             <input matInput [(ngModel)]="search" (keyup.enter)="reload(0)" placeholder="Username, full name, or email..." />
+          </mat-form-field>
+          <mat-form-field *ngIf="auth.isSuperAdmin()" appearance="outline" style="width:220px;">
+            <mat-label>Business</mat-label>
+            <mat-select [(ngModel)]="businessFilter" (selectionChange)="reload(0)">
+              <mat-option [value]="null">All Businesses</mat-option>
+              <mat-option *ngFor="let b of businesses" [value]="b.id">{{ b.name }}</mat-option>
+            </mat-select>
           </mat-form-field>
           <button mat-stroked-button (click)="reload(0)">Search</button>
         </div>
@@ -58,6 +66,10 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
               <th mat-header-cell *matHeaderCellDef>Full Name</th>
               <td mat-cell *matCellDef="let u">{{ u.fullName }}</td>
             </ng-container>
+            <ng-container matColumnDef="business">
+              <th mat-header-cell *matHeaderCellDef>Business</th>
+              <td mat-cell *matCellDef="let u">{{ u.businessName || 'Platform (Global)' }}</td>
+            </ng-container>
             <ng-container matColumnDef="email">
               <th mat-header-cell *matHeaderCellDef>Email</th>
               <td mat-cell *matCellDef="let u" class="text-muted">{{ u.email }}</td>
@@ -65,8 +77,8 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
             <ng-container matColumnDef="roles">
               <th mat-header-cell *matHeaderCellDef>Role</th>
               <td mat-cell *matCellDef="let u">
-                <span class="gst-pill" [ngClass]="u.roles.includes('ROLE_ADMIN') ? 'inter' : 'intra'">
-                  {{ u.roles.includes('ROLE_ADMIN') ? 'ADMIN' : 'STAFF' }}
+                <span class="gst-pill" [ngClass]="u.roles.includes('ROLE_SUPER_ADMIN') || u.roles.includes('ROLE_BUSINESS_ADMIN') ? 'inter' : 'intra'">
+                  {{ formatRole(u.roles[0]) }}
                 </span>
               </td>
             </ng-container>
@@ -81,7 +93,7 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
             <ng-container matColumnDef="actions">
               <th mat-header-cell *matHeaderCellDef class="text-right">Actions</th>
               <td mat-cell *matCellDef="let u" class="text-right" style="white-space:nowrap;">
-                <button mat-icon-button matTooltip="Edit" (click)="openDialog(u)">
+                <button mat-icon-button matTooltip="Edit / Reset Password" (click)="openDialog(u)">
                   <mat-icon>edit</mat-icon>
                 </button>
                 <button mat-icon-button color="warn" matTooltip="Delete"
@@ -103,9 +115,11 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
 })
 export class UsersComponent implements OnInit {
   users: User[] = [];
-  columns = ['username', 'fullName', 'email', 'roles', 'status', 'actions'];
+  businesses: Business[] = [];
+  columns = ['username', 'fullName', 'business', 'email', 'roles', 'status', 'actions'];
   loading = false;
   search = '';
+  businessFilter: number | null = null;
   page = 0;
   size = 10;
   total = 0;
@@ -118,13 +132,20 @@ export class UsersComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    if (this.auth.isSuperAdmin()) {
+      this.api.getAllBusinesses().subscribe({ next: b => this.businesses = b });
+    }
     this.reload(0);
+  }
+
+  formatRole(r: string): string {
+    return (r || '').replace('ROLE_', '').replace('_', ' ');
   }
 
   reload(page: number): void {
     this.page = page;
     this.loading = true;
-    this.api.getUsers(this.search.trim(), this.page, this.size).subscribe({
+    this.api.getUsers(this.search.trim(), this.page, this.size, this.businessFilter).subscribe({
       next: res => {
         this.users = res.content;
         this.total = res.totalElements;
@@ -143,7 +164,10 @@ export class UsersComponent implements OnInit {
   }
 
   openDialog(user: User | null): void {
-    const ref = this.dialog.open(UserDialogComponent, { width: '480px', data: user });
+    const ref = this.dialog.open(UserDialogComponent, {
+      width: '490px',
+      data: { user, businesses: this.businesses }
+    });
     ref.afterClosed().subscribe(saved => {
       if (saved) this.reload(this.page);
     });
@@ -152,20 +176,12 @@ export class UsersComponent implements OnInit {
   confirmDelete(u: User): void {
     const ref = this.dialog.open(ConfirmDialogComponent, {
       width: '400px',
-      data: {
-        title: 'Delete User',
-        message: `Delete user "${u.username}" (${u.fullName})?`,
-        confirmLabel: 'Delete',
-        danger: true
-      }
+      data: { title: 'Delete User', message: `Delete user "${u.username}" (${u.fullName})?`, confirmLabel: 'Delete', danger: true }
     });
     ref.afterClosed().subscribe(ok => {
       if (!ok) return;
       this.api.deleteUser(u.id).subscribe({
-        next: () => {
-          this.notify.success('User deleted.');
-          this.reload(this.page);
-        },
+        next: () => { this.notify.success('User deleted.'); this.reload(this.page); },
         error: err => this.notify.error(this.notify.extractError(err))
       });
     });

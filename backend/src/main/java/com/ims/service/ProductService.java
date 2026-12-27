@@ -2,11 +2,14 @@ package com.ims.service;
 
 import com.ims.dto.PageResponse;
 import com.ims.dto.ProductDtos;
+import com.ims.entity.Business;
 import com.ims.entity.Product;
 import com.ims.exception.ConflictException;
 import com.ims.exception.ResourceNotFoundException;
 import com.ims.mapper.EntityMapper;
+import com.ims.repository.BusinessRepository;
 import com.ims.repository.ProductRepository;
+import com.ims.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -23,41 +26,47 @@ import java.util.List;
 public class ProductService {
 
     private final ProductRepository productRepository;
+    private final BusinessRepository businessRepository;
+    private final SecurityUtils securityUtils;
     private final EntityMapper mapper;
 
     @Transactional(readOnly = true)
     public PageResponse<ProductDtos.ProductResponse> getProducts(
-            String search, BigDecimal gstRate, Boolean active, int page, int size
+            Long requestedBusinessId, String search, BigDecimal gstRate, Boolean active, int page, int size
     ) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
         Page<Product> result = productRepository.searchProducts(
-                search,
-                gstRate,
-                active,
+                businessId, search, gstRate, active,
                 PageRequest.of(page, size, Sort.by("name").ascending())
         );
         return mapper.toPageResponse(result, result.getContent().stream().map(mapper::toProductResponse).toList());
     }
 
     @Transactional(readOnly = true)
-    public List<ProductDtos.ProductResponse> getActiveProducts() {
-        return productRepository.findByActiveTrueOrderByNameAsc()
+    public List<ProductDtos.ProductResponse> getActiveProducts(Long requestedBusinessId) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        return productRepository.findByBusinessIdAndActiveTrueOrderByNameAsc(businessId)
                 .stream()
                 .map(mapper::toProductResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public ProductDtos.ProductResponse getProductById(Long id) {
-        return mapper.toProductResponse(findOrThrow(id));
+    public ProductDtos.ProductResponse getProductById(Long id, Long requestedBusinessId) {
+        return mapper.toProductResponse(findScopedOrThrow(id, requestedBusinessId));
     }
 
     @Transactional
-    public ProductDtos.ProductResponse createProduct(ProductDtos.ProductRequest req) {
+    public ProductDtos.ProductResponse createProduct(Long requestedBusinessId, ProductDtos.ProductRequest req) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        Business business = businessRepository.findById(businessId)
+                .orElseThrow(() -> new ResourceNotFoundException("Business not found with id: " + businessId));
         String code = req.productCode().trim().toUpperCase();
-        if (productRepository.existsByProductCodeIgnoreCase(code)) {
-            throw new ConflictException("Product code '" + code + "' already exists");
+        if (productRepository.existsByBusinessIdAndProductCodeIgnoreCase(businessId, code)) {
+            throw new ConflictException("Product code '" + code + "' already exists in your business");
         }
         Product product = Product.builder()
+                .business(business)
                 .name(req.name().trim())
                 .productCode(code)
                 .hsnSacCode(blankToNull(req.hsnSacCode()))
@@ -71,11 +80,12 @@ public class ProductService {
     }
 
     @Transactional
-    public ProductDtos.ProductResponse updateProduct(Long id, ProductDtos.ProductRequest req) {
-        Product product = findOrThrow(id);
+    public ProductDtos.ProductResponse updateProduct(Long id, Long requestedBusinessId, ProductDtos.ProductRequest req) {
+        Product product = findScopedOrThrow(id, requestedBusinessId);
+        Long businessId = product.getBusiness().getId();
         String code = req.productCode().trim().toUpperCase();
-        if (productRepository.existsByProductCodeIgnoreCaseAndIdNot(code, id)) {
-            throw new ConflictException("Product code '" + code + "' already exists");
+        if (productRepository.existsByBusinessIdAndProductCodeIgnoreCaseAndIdNot(businessId, code, id)) {
+            throw new ConflictException("Product code '" + code + "' already exists in your business");
         }
         product.setName(req.name().trim());
         product.setProductCode(code);
@@ -91,20 +101,21 @@ public class ProductService {
     }
 
     @Transactional
-    public void toggleStatus(Long id, boolean active) {
-        Product product = findOrThrow(id);
+    public void toggleStatus(Long id, Long requestedBusinessId, boolean active) {
+        Product product = findScopedOrThrow(id, requestedBusinessId);
         product.setActive(active);
         productRepository.save(product);
     }
 
     @Transactional
-    public void deleteProduct(Long id) {
-        Product product = findOrThrow(id);
+    public void deleteProduct(Long id, Long requestedBusinessId) {
+        Product product = findScopedOrThrow(id, requestedBusinessId);
         productRepository.delete(product);
     }
 
-    public Product findOrThrow(Long id) {
-        return productRepository.findById(id)
+    public Product findScopedOrThrow(Long id, Long requestedBusinessId) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        return productRepository.findByIdAndBusinessId(id, businessId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
     }
 

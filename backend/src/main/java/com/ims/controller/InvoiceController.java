@@ -19,7 +19,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/invoices")
 @RequiredArgsConstructor
-@Tag(name = "Invoices", description = "GST invoice creation, calculation preview, status management, and PDF generation")
+@Tag(name = "Invoices", description = "Tenant-scoped GST invoices, history filters, and seller-template PDF generation")
 public class InvoiceController {
 
     private final InvoiceService invoiceService;
@@ -27,15 +27,21 @@ public class InvoiceController {
 
     @GetMapping
     public ResponseEntity<PageResponse<InvoiceDtos.InvoiceSummaryResponse>> list(
+            @RequestParam(required = false) Long businessId,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) InvoiceStatus status,
+            @RequestParam(required = false) String paymentStatus,
             @RequestParam(required = false) Long customerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "invoiceDate") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDir
     ) {
-        return ResponseEntity.ok(invoiceService.getInvoices(search, status, customerId, fromDate, toDate, page, size));
+        return ResponseEntity.ok(invoiceService.getInvoices(
+                businessId, search, status, paymentStatus, customerId, fromDate, toDate, page, size, sortBy, sortDir
+        ));
     }
 
     @GetMapping("/{id}")
@@ -44,21 +50,19 @@ public class InvoiceController {
     }
 
     @PostMapping("/preview-tax")
-    @Operation(summary = "Preview exact backend BigDecimal GST calculations without saving")
     public ResponseEntity<InvoiceDtos.InvoiceTaxPreviewResponse> previewTax(
+            @RequestParam(required = false) Long businessId,
             @Valid @RequestBody InvoiceDtos.InvoicePreviewRequest request
     ) {
-        return ResponseEntity.ok(invoiceService.previewTax(request));
+        return ResponseEntity.ok(invoiceService.previewTax(businessId, request));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
     public ResponseEntity<InvoiceDtos.InvoiceDetailResponse> create(@Valid @RequestBody InvoiceDtos.InvoiceRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(invoiceService.createInvoice(request));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
     public ResponseEntity<InvoiceDtos.InvoiceDetailResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody InvoiceDtos.InvoiceRequest request
@@ -67,26 +71,25 @@ public class InvoiceController {
     }
 
     @PostMapping("/{id}/finalize")
-    @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
     public ResponseEntity<InvoiceDtos.InvoiceDetailResponse> finalizeDraft(@PathVariable Long id) {
         return ResponseEntity.ok(invoiceService.finalizeInvoice(id));
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
     public ResponseEntity<InvoiceDtos.InvoiceDetailResponse> cancel(@PathVariable Long id) {
         return ResponseEntity.ok(invoiceService.cancelInvoice(id));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
     public ResponseEntity<Void> deleteDraft(@PathVariable Long id) {
         invoiceService.deleteDraftInvoice(id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{id}/pdf")
-    @Operation(summary = "Generate downloadable or inline preview PDF invoice")
+    @Operation(summary = "Generate downloadable or inline preview PDF using the seller business's invoice template")
     public ResponseEntity<byte[]> downloadPdf(
             @PathVariable Long id,
             @RequestParam(defaultValue = "false") boolean inline

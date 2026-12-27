@@ -73,12 +73,14 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
         <div class="card-surface doc-sheet">
           <div class="doc-header">
             <div>
-              <div class="doc-company">{{ settings?.companyName || 'Company Name' }}</div>
-              <div class="doc-meta" *ngIf="settings">
-                {{ settings.address }}, {{ settings.city }}, {{ settings.state }} {{ settings.pincode }}<br />
-                <span *ngIf="settings.phone">Phone: {{ settings.phone }}</span>
-                <span *ngIf="settings.email"> &bull; {{ settings.email }}</span><br />
-                <strong *ngIf="settings.gstin">GSTIN: {{ settings.gstin }}</strong>
+              <div class="doc-company">{{ invoice.sellerName || invoice.businessName }}</div>
+              <div class="doc-meta">
+                <ng-container *ngIf="invoice.sellerAddress">
+                  {{ invoice.sellerAddress }}, {{ invoice.sellerCity }}, {{ invoice.sellerState }} {{ invoice.sellerPincode }}<br />
+                </ng-container>
+                <span *ngIf="invoice.sellerPhone">Phone: {{ invoice.sellerPhone }}</span>
+                <span *ngIf="invoice.sellerEmail"> {{ invoice.sellerPhone ? '• ' : '' }}{{ invoice.sellerEmail }}</span><br *ngIf="invoice.sellerPhone || invoice.sellerEmail" />
+                <strong *ngIf="invoice.sellerGstin">GSTIN: {{ invoice.sellerGstin }}</strong>
               </div>
             </div>
             <div class="text-right">
@@ -164,11 +166,12 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
             <div>
               <div class="box-label" *ngIf="invoice.notes">Notes</div>
               <p class="text-muted" style="font-size:13px;margin:4px 0 16px;">{{ invoice.notes }}</p>
-              <div class="info-box" *ngIf="settings?.bankName || settings?.bankAccountNo">
+              <div class="info-box" *ngIf="invoice.sellerBankName || invoice.sellerBankAccountNo">
                 <div class="box-label">Bank Details</div>
-                <div *ngIf="settings?.bankName">Bank: {{ settings?.bankName }}</div>
-                <div *ngIf="settings?.bankAccountNo">A/C: {{ settings?.bankAccountNo }}</div>
-                <div *ngIf="settings?.bankIfsc">IFSC: {{ settings?.bankIfsc }}</div>
+                <div *ngIf="invoice.sellerBankName">Bank: {{ invoice.sellerBankName }}</div>
+                <div *ngIf="invoice.sellerBankBranch">Branch: {{ invoice.sellerBankBranch }}</div>
+                <div *ngIf="invoice.sellerBankAccountNo">A/C: {{ invoice.sellerBankAccountNo }}</div>
+                <div *ngIf="invoice.sellerBankIfsc">IFSC: {{ invoice.sellerBankIfsc }}</div>
               </div>
             </div>
             <div class="totals-box">
@@ -346,7 +349,6 @@ export class InvoiceDetailComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     const id = Number(this.route.snapshot.paramMap.get('id'));
-    this.api.getSettings().subscribe({ next: s => this.settings = s });
     this.load(id);
   }
 

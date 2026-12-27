@@ -30,7 +30,14 @@ public final class AuthDtos {
             String newPassword
     ) {}
 
+    public record ResetPasswordRequest(
+            @NotBlank(message = "New password is required")
+            @Size(min = 6, max = 100, message = "New password must be at least 6 characters")
+            String newPassword
+    ) {}
+
     public record UserCreateRequest(
+            Long businessId, // Used ONLY by SUPER_ADMIN; ignored/validated for BUSINESS_ADMIN
             @NotBlank(message = "Username is required")
             @Size(min = 3, max = 50, message = "Username must be 3 to 50 characters")
             String username,
@@ -66,6 +73,8 @@ public final class AuthDtos {
             String fullName,
             String email,
             Boolean active,
+            Long businessId,
+            String businessName,
             Set<String> roles,
             LocalDateTime createdAt
     ) {}

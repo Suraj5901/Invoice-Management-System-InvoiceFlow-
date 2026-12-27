@@ -14,23 +14,26 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/reports")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
-@Tag(name = "Reports", description = "Admin-only sales and pending payment reports")
+@PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
+@Tag(name = "Reports", description = "Tenant-scoped sales and pending payment reports")
 public class ReportController {
 
     private final ReportService reportService;
 
     @GetMapping("/sales")
     public ResponseEntity<ReportDtos.SalesReportResponse> salesReport(
+            @RequestParam(required = false) Long businessId,
             @RequestParam(defaultValue = "MONTHLY") String groupBy,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
     ) {
-        return ResponseEntity.ok(reportService.getSalesReport(groupBy, fromDate, toDate));
+        return ResponseEntity.ok(reportService.getSalesReport(businessId, groupBy, fromDate, toDate));
     }
 
     @GetMapping("/pending-payments")
-    public ResponseEntity<ReportDtos.PendingPaymentReportResponse> pendingPaymentsReport() {
-        return ResponseEntity.ok(reportService.getPendingPaymentReport());
+    public ResponseEntity<ReportDtos.PendingPaymentReportResponse> pendingPaymentsReport(
+            @RequestParam(required = false) Long businessId
+    ) {
+        return ResponseEntity.ok(reportService.getPendingPaymentReport(businessId));
     }
 }

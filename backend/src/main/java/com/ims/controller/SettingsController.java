@@ -12,21 +12,24 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/settings")
 @RequiredArgsConstructor
-@Tag(name = "Settings", description = "Company profile, GSTIN, seller state, and invoice numbering configuration")
+@Tag(name = "Settings", description = "Tenant business profile, GSTIN, seller state, logo, and default invoice template")
 public class SettingsController {
 
     private final SettingsService settingsService;
 
     @GetMapping
-    public ResponseEntity<SettingsDtos.BusinessSettingsResponse> get() {
-        return ResponseEntity.ok(settingsService.getSettings());
+    public ResponseEntity<SettingsDtos.BusinessSettingsResponse> get(
+            @RequestParam(required = false) Long businessId
+    ) {
+        return ResponseEntity.ok(settingsService.getSettings(businessId));
     }
 
     @PutMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
     public ResponseEntity<SettingsDtos.BusinessSettingsResponse> update(
+            @RequestParam(required = false) Long businessId,
             @Valid @RequestBody SettingsDtos.BusinessSettingsRequest request
     ) {
-        return ResponseEntity.ok(settingsService.updateSettings(request));
+        return ResponseEntity.ok(settingsService.updateSettings(businessId, request));
     }
 }

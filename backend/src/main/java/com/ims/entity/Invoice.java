@@ -12,7 +12,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "invoices")
+@Table(name = "invoices", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_invoices_business_number", columnNames = {"business_id", "invoice_number"})
+}, indexes = {
+        @Index(name = "idx_invoices_business", columnList = "business_id")
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -24,12 +28,63 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "invoice_number", nullable = false, unique = true, length = 50)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "business_id", nullable = false)
+    private Business business;
+
+    @Column(name = "invoice_number", nullable = false, length = 50)
     private String invoiceNumber;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "customer_id", nullable = false)
     private Customer customer;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "invoice_template", nullable = false, length = 40)
+    @Builder.Default
+    private InvoiceTemplateType invoiceTemplate = InvoiceTemplateType.PROFESSIONAL_BLUE;
+
+    @Column(name = "challan_no", length = 120)
+    private String challanNo;
+
+    @Column(name = "seller_name", length = 150)
+    private String sellerName;
+
+    @Column(name = "seller_legal_name", length = 200)
+    private String sellerLegalName;
+
+    @Column(name = "seller_gstin", length = 15)
+    private String sellerGstin;
+
+    @Column(name = "seller_address", length = 300)
+    private String sellerAddress;
+
+    @Column(name = "seller_city", length = 100)
+    private String sellerCity;
+
+    @Column(name = "seller_pincode", length = 15)
+    private String sellerPincode;
+
+    @Column(name = "seller_email", length = 120)
+    private String sellerEmail;
+
+    @Column(name = "seller_phone", length = 30)
+    private String sellerPhone;
+
+    @Column(name = "seller_bank_name", length = 120)
+    private String sellerBankName;
+
+    @Column(name = "seller_bank_branch", length = 120)
+    private String sellerBankBranch;
+
+    @Column(name = "seller_bank_account_no", length = 50)
+    private String sellerBankAccountNo;
+
+    @Column(name = "seller_bank_ifsc", length = 20)
+    private String sellerBankIfsc;
+
+    @Column(name = "seller_terms", columnDefinition = "TEXT")
+    private String sellerTerms;
 
     @Column(name = "seller_state", nullable = false, length = 100)
     private String sellerState;

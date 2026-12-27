@@ -1,6 +1,7 @@
 package com.ims.entity;
 
 public enum RoleName {
-    ROLE_ADMIN,
-    ROLE_STAFF
+    ROLE_SUPER_ADMIN,
+    ROLE_BUSINESS_ADMIN,
+    ROLE_BUSINESS_STAFF
 }

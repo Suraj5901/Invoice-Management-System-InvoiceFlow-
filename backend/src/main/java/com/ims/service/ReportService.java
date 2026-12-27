@@ -1,12 +1,16 @@
 package com.ims.service;
 
 import com.ims.dto.ReportDtos;
+import com.ims.entity.Business;
 import com.ims.entity.Invoice;
 import com.ims.entity.InvoiceStatus;
+import com.ims.entity.User;
 import com.ims.mapper.EntityMapper;
+import com.ims.repository.BusinessRepository;
 import com.ims.repository.CustomerRepository;
 import com.ims.repository.InvoiceRepository;
 import com.ims.repository.PaymentRepository;
+import com.ims.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,29 +35,97 @@ public class ReportService {
     );
     private static final DateTimeFormatter MONTH_LABEL = DateTimeFormatter.ofPattern("MMM yyyy");
 
+    private final BusinessRepository businessRepository;
     private final InvoiceRepository invoiceRepository;
     private final PaymentRepository paymentRepository;
     private final CustomerRepository customerRepository;
+    private final SecurityUtils securityUtils;
     private final EntityMapper mapper;
 
     @Transactional(readOnly = true)
-    public ReportDtos.DashboardResponse getDashboard() {
+    public ReportDtos.DashboardResponse getDashboard(Long requestedBusinessId) {
+        User user = securityUtils.getCurrentUserOrThrow();
+
+        // SUPER_ADMIN system-wide view when no specific businessId requested
+        if (securityUtils.isSuperAdmin() && requestedBusinessId == null) {
+            return buildSystemDashboard();
+        }
+
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        Business business = businessRepository.findById(businessId).orElseThrow();
+
+        if (securityUtils.isBusinessStaff()) {
+            return buildStaffDashboard(business, user);
+        }
+        return buildBusinessDashboard(business);
+    }
+
+    private ReportDtos.DashboardResponse buildSystemDashboard() {
+        long totalBiz = businessRepository.count();
+        long activeBiz = businessRepository.countByActiveTrue();
         long totalInvoices = invoiceRepository.count();
-        BigDecimal totalSales = scale(invoiceRepository.sumTotalSalesExcluding(EXCLUDED_FROM_SALES));
-        BigDecimal totalPayments = scale(paymentRepository.sumTotalPayments());
-        BigDecimal pendingPayments = scale(invoiceRepository.sumPendingAmount(PENDING_STATUSES));
-        long totalCustomers = customerRepository.countByActiveTrue();
+        BigDecimal totalSales = scale(invoiceRepository.sumTotalSalesExcluding(null, EXCLUDED_FROM_SALES));
+        BigDecimal totalPayments = scale(paymentRepository.sumTotalPayments(null));
+        BigDecimal pending = scale(invoiceRepository.sumPendingAmount(null, PENDING_STATUSES));
 
-        long paidCount = invoiceRepository.countByStatus(InvoiceStatus.PAID);
-        long unpaidCount = invoiceRepository.countByStatus(InvoiceStatus.UNPAID)
-                + invoiceRepository.countByStatus(InvoiceStatus.PARTIALLY_PAID);
-        long overdueCount = invoiceRepository.countByStatus(InvoiceStatus.OVERDUE);
-        long draftCount = invoiceRepository.countByStatus(InvoiceStatus.DRAFT);
+        List<ReportDtos.BusinessSummaryStat> stats = businessRepository.findAllByOrderByNameAsc().stream()
+                .map(b -> new ReportDtos.BusinessSummaryStat(
+                        b.getId(), b.getName(), b.getGstin(), Boolean.TRUE.equals(b.getActive()),
+                        invoiceRepository.countByBusinessId(b.getId()),
+                        scale(invoiceRepository.sumTotalSalesExcluding(b.getId(), EXCLUDED_FROM_SALES)),
+                        scale(invoiceRepository.sumPendingAmount(b.getId(), PENDING_STATUSES))
+                ))
+                .toList();
 
+        var recent = invoiceRepository.findTop6ByOrderByCreatedAtDesc()
+                .stream().map(mapper::toInvoiceSummary).toList();
+
+        return new ReportDtos.DashboardResponse(
+                "SYSTEM", "All Businesses (Super Admin)",
+                totalBiz, activeBiz,
+                totalInvoices, totalSales, totalSales, totalPayments, pending,
+                0, 0, 0, 0, 0,
+                List.of(), recent, stats
+        );
+    }
+
+    private ReportDtos.DashboardResponse buildStaffDashboard(Business business, User user) {
+        Long bizId = business.getId();
+        long myInvoices = invoiceRepository.countByBusinessIdAndCreatedById(bizId, user.getId());
+        long totalCustomers = customerRepository.countByBusinessIdAndActiveTrue(bizId);
+        var recent = invoiceRepository.findTop6ByBusinessIdAndCreatedByIdOrderByCreatedAtDesc(bizId, user.getId())
+                .stream().map(mapper::toInvoiceSummary).toList();
+
+        return new ReportDtos.DashboardResponse(
+                "STAFF", business.getName(),
+                1, Boolean.TRUE.equals(business.getActive()) ? 1 : 0,
+                myInvoices, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                totalCustomers, 0, 0, 0, 0,
+                List.of(), recent, List.of()
+        );
+    }
+
+    private ReportDtos.DashboardResponse buildBusinessDashboard(Business business) {
+        Long businessId = business.getId();
+        long totalInvoices = invoiceRepository.countByBusinessId(businessId);
+        BigDecimal totalSales = scale(invoiceRepository.sumTotalSalesExcluding(businessId, EXCLUDED_FROM_SALES));
         YearMonth current = YearMonth.now();
+        BigDecimal thisMonthSales = scale(invoiceRepository.sumSalesInRange(
+                businessId, EXCLUDED_FROM_SALES, current.atDay(1), current.atEndOfMonth()
+        ));
+        BigDecimal totalPayments = scale(paymentRepository.sumTotalPayments(businessId));
+        BigDecimal pendingPayments = scale(invoiceRepository.sumPendingAmount(businessId, PENDING_STATUSES));
+        long totalCustomers = customerRepository.countByBusinessIdAndActiveTrue(businessId);
+
+        long paidCount = invoiceRepository.countByBusinessIdAndStatus(businessId, InvoiceStatus.PAID);
+        long unpaidCount = invoiceRepository.countByBusinessIdAndStatus(businessId, InvoiceStatus.UNPAID)
+                + invoiceRepository.countByBusinessIdAndStatus(businessId, InvoiceStatus.PARTIALLY_PAID);
+        long overdueCount = invoiceRepository.countByBusinessIdAndStatus(businessId, InvoiceStatus.OVERDUE);
+        long draftCount = invoiceRepository.countByBusinessIdAndStatus(businessId, InvoiceStatus.DRAFT);
+
         YearMonth startMonth = current.minusMonths(5);
         List<Invoice> recentRange = invoiceRepository.findForSalesReport(
-                EXCLUDED_FROM_SALES, startMonth.atDay(1), current.atEndOfMonth()
+                businessId, EXCLUDED_FROM_SALES, startMonth.atDay(1), current.atEndOfMonth()
         );
 
         Map<YearMonth, BigDecimal> salesByMonth = new LinkedHashMap<>();
@@ -83,30 +155,25 @@ public class ReportService {
                 ))
                 .toList();
 
-        var recentInvoices = invoiceRepository.findTop6ByOrderByCreatedAtDesc()
+        var recentInvoices = invoiceRepository.findTop6ByBusinessIdOrderByCreatedAtDesc(businessId)
                 .stream()
                 .map(mapper::toInvoiceSummary)
                 .toList();
 
         return new ReportDtos.DashboardResponse(
-                totalInvoices,
-                totalSales,
-                totalPayments,
-                pendingPayments,
-                totalCustomers,
-                paidCount,
-                unpaidCount,
-                overdueCount,
-                draftCount,
-                monthlySales,
-                recentInvoices
+                "BUSINESS", business.getName(),
+                1, Boolean.TRUE.equals(business.getActive()) ? 1 : 0,
+                totalInvoices, totalSales, thisMonthSales, totalPayments, pendingPayments,
+                totalCustomers, paidCount, unpaidCount, overdueCount, draftCount,
+                monthlySales, recentInvoices, List.of()
         );
     }
 
     @Transactional(readOnly = true)
-    public ReportDtos.SalesReportResponse getSalesReport(String groupBy, LocalDate fromDate, LocalDate toDate) {
+    public ReportDtos.SalesReportResponse getSalesReport(Long requestedBusinessId, String groupBy, LocalDate fromDate, LocalDate toDate) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
         String normalizedGroup = (groupBy == null || groupBy.isBlank()) ? "MONTHLY" : groupBy.trim().toUpperCase();
-        List<Invoice> invoices = invoiceRepository.findForSalesReport(EXCLUDED_FROM_SALES, fromDate, toDate);
+        List<Invoice> invoices = invoiceRepository.findForSalesReport(businessId, EXCLUDED_FROM_SALES, fromDate, toDate);
 
         Map<String, List<Invoice>> buckets = new LinkedHashMap<>();
         for (Invoice inv : invoices) {
@@ -163,19 +230,16 @@ public class ReportService {
         }
 
         return new ReportDtos.SalesReportResponse(
-                normalizedGroup,
-                fromDate,
-                toDate,
-                invoices.size(),
+                normalizedGroup, fromDate, toDate, invoices.size(),
                 scale(totalTaxable), scale(totalCgst), scale(totalSgst), scale(totalIgst),
-                scale(totalTax), scale(grandSales), scale(totalCollected),
-                rows
+                scale(totalTax), scale(grandSales), scale(totalCollected), rows
         );
     }
 
     @Transactional(readOnly = true)
-    public ReportDtos.PendingPaymentReportResponse getPendingPaymentReport() {
-        List<Invoice> pending = invoiceRepository.findPendingInvoices(PENDING_STATUSES);
+    public ReportDtos.PendingPaymentReportResponse getPendingPaymentReport(Long requestedBusinessId) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        List<Invoice> pending = invoiceRepository.findPendingInvoices(businessId, PENDING_STATUSES);
         LocalDate today = LocalDate.now();
 
         BigDecimal totalInvAmt = BigDecimal.ZERO;
@@ -189,24 +253,13 @@ public class ReportService {
             long daysOverdue = inv.getDueDate().isBefore(today)
                     ? ChronoUnit.DAYS.between(inv.getDueDate(), today)
                     : 0;
-            if (isOverdue) {
-                overdueCount++;
-            }
+            if (isOverdue) overdueCount++;
 
             items.add(new ReportDtos.PendingPaymentRow(
-                    inv.getId(),
-                    inv.getInvoiceNumber(),
-                    inv.getCustomer().getId(),
-                    inv.getCustomer().getName(),
-                    inv.getCustomer().getMobile(),
-                    inv.getInvoiceDate(),
-                    inv.getDueDate(),
-                    inv.getStatus(),
-                    isOverdue,
-                    daysOverdue,
-                    scale(inv.getGrandTotal()),
-                    scale(inv.getPaidAmount()),
-                    scale(inv.getBalanceAmount())
+                    inv.getId(), inv.getInvoiceNumber(),
+                    inv.getCustomer().getId(), inv.getCustomer().getName(), inv.getCustomer().getMobile(),
+                    inv.getInvoiceDate(), inv.getDueDate(), inv.getStatus(), isOverdue, daysOverdue,
+                    scale(inv.getGrandTotal()), scale(inv.getPaidAmount()), scale(inv.getBalanceAmount())
             ));
 
             totalInvAmt = totalInvAmt.add(inv.getGrandTotal());
@@ -215,12 +268,8 @@ public class ReportService {
         }
 
         return new ReportDtos.PendingPaymentReportResponse(
-                items.size(),
-                overdueCount,
-                scale(totalInvAmt),
-                scale(totalPaid),
-                scale(totalOutstanding),
-                items
+                items.size(), overdueCount,
+                scale(totalInvAmt), scale(totalPaid), scale(totalOutstanding), items
         );
     }
 

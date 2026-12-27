@@ -7,6 +7,7 @@ import com.ims.exception.BadRequestException;
 import com.ims.exception.ConflictException;
 import com.ims.exception.ResourceNotFoundException;
 import com.ims.mapper.EntityMapper;
+import com.ims.repository.BusinessRepository;
 import com.ims.repository.InvoiceRepository;
 import com.ims.repository.PaymentRepository;
 import com.ims.repository.ProductRepository;
@@ -22,46 +23,71 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class InvoiceService {
 
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+            "invoiceDate", "dueDate", "invoiceNumber", "grandTotal", "balanceAmount", "status", "createdAt"
+    );
+
     private final InvoiceRepository invoiceRepository;
     private final PaymentRepository paymentRepository;
     private final ProductRepository productRepository;
+    private final BusinessRepository businessRepository;
     private final CustomerService customerService;
-    private final SettingsService settingsService;
+    private final BusinessService businessService;
     private final GstCalculatorService gstCalculatorService;
+    private final AuditLogService auditLogService;
     private final SecurityUtils securityUtils;
     private final EntityMapper mapper;
 
     @Transactional(readOnly = true)
     public PageResponse<InvoiceDtos.InvoiceSummaryResponse> getInvoices(
-            String search, InvoiceStatus status, Long customerId,
-            LocalDate fromDate, LocalDate toDate, int page, int size
+            Long requestedBusinessId, String search, InvoiceStatus status, String paymentStatus,
+            Long customerId, LocalDate fromDate, LocalDate toDate,
+            int page, int size, String sortBy, String sortDir
     ) {
+        Long scopedBusinessId = securityUtils.resolveOptionalBusinessId(requestedBusinessId);
+        Long createdByFilter = null;
+        if (securityUtils.isBusinessStaff()) {
+            // Staff see invoices belonging to their business; keep full business history visible
+            // for billing continuity while enforcing business isolation strictly.
+            createdByFilter = null;
+        }
+        String safeSort = (sortBy != null && ALLOWED_SORT_FIELDS.contains(sortBy)) ? sortBy : "invoiceDate";
+        Sort.Direction direction = "asc".equalsIgnoreCase(sortDir) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort sort = Sort.by(direction, safeSort).and(Sort.by(Sort.Direction.DESC, "id"));
+
         Page<Invoice> result = invoiceRepository.searchInvoices(
-                search, status, customerId, fromDate, toDate,
-                PageRequest.of(page, size, Sort.by("invoiceDate").descending().and(Sort.by("id").descending()))
+                scopedBusinessId, createdByFilter, search, status,
+                paymentStatus != null ? paymentStatus.trim().toUpperCase() : null,
+                customerId, fromDate, toDate,
+                PageRequest.of(page, size, sort)
         );
         return mapper.toPageResponse(result, result.getContent().stream().map(mapper::toInvoiceSummary).toList());
     }
 
     @Transactional(readOnly = true)
     public InvoiceDtos.InvoiceDetailResponse getInvoiceDetail(Long id) {
-        Invoice invoice = findDetailOrThrow(id);
-        List<Payment> payments = paymentRepository.findByInvoiceIdOrderByPaymentDateDescIdDesc(id);
+        Invoice invoice = findDetailScopedOrThrow(id);
+        List<Payment> payments = paymentRepository.findByInvoiceIdAndBusinessIdOrderByPaymentDateDescIdDesc(
+                id, invoice.getBusiness().getId()
+        );
         return mapper.toInvoiceDetail(invoice, payments);
     }
 
     @Transactional(readOnly = true)
-    public InvoiceDtos.InvoiceTaxPreviewResponse previewTax(InvoiceDtos.InvoicePreviewRequest req) {
-        Customer customer = customerService.findOrThrow(req.customerId());
-        BusinessSettings settings = settingsService.getEntity();
+    public InvoiceDtos.InvoiceTaxPreviewResponse previewTax(Long requestedBusinessId, InvoiceDtos.InvoicePreviewRequest req) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        Business business = businessRepository.findById(businessId)
+                .orElseThrow(() -> new ResourceNotFoundException("Business not found"));
+        Customer customer = customerService.findScopedOrThrow(req.customerId(), businessId);
 
         GstCalculatorService.InvoiceCalculationResult calc = gstCalculatorService.calculateInvoice(
-                settings.getState(), customer.getState(), req.items()
+                business.getState(), customer.getState(), req.items()
         );
 
         List<InvoiceDtos.InvoiceItemResponse> itemResponses = new ArrayList<>();
@@ -89,20 +115,27 @@ public class InvoiceService {
     @Transactional
     public InvoiceDtos.InvoiceDetailResponse createInvoice(InvoiceDtos.InvoiceRequest req) {
         validateDates(req.invoiceDate(), req.dueDate());
-        Customer customer = customerService.findOrThrow(req.customerId());
-        BusinessSettings settings = settingsService.getEntity();
+        Long businessId = securityUtils.requireBusinessId(req.businessId());
+        Business business = businessService.findOrThrow(businessId);
+        Customer customer = customerService.findScopedOrThrow(req.customerId(), businessId);
         User currentUser = securityUtils.getCurrentUserOrThrow();
 
-        String invoiceNumber = settingsService.generateNextInvoiceNumber(req.invoiceDate().getYear());
-        while (invoiceRepository.existsByInvoiceNumber(invoiceNumber)) {
-            invoiceNumber = settingsService.generateNextInvoiceNumber(req.invoiceDate().getYear());
+        String invoiceNumber = businessService.generateNextInvoiceNumber(businessId, req.invoiceDate().getYear());
+        while (invoiceRepository.existsByBusinessIdAndInvoiceNumber(businessId, invoiceNumber)) {
+            invoiceNumber = businessService.generateNextInvoiceNumber(businessId, req.invoiceDate().getYear());
         }
 
         InvoiceStatus status = resolveInitialStatus(req.saveAsDraft(), req.dueDate());
+        InvoiceTemplateType template = req.invoiceTemplate() != null
+                ? req.invoiceTemplate()
+                : business.getDefaultInvoiceTemplate();
 
         Invoice invoice = Invoice.builder()
+                .business(business)
                 .invoiceNumber(invoiceNumber)
                 .customer(customer)
+                .invoiceTemplate(template)
+                .challanNo(blankToNull(req.challanNo()))
                 .invoiceDate(req.invoiceDate())
                 .dueDate(req.dueDate())
                 .status(status)
@@ -111,57 +144,80 @@ public class InvoiceService {
                 .createdBy(currentUser)
                 .build();
 
-        applyCalculationAndItems(invoice, settings.getState(), customer.getState(), req.items());
+        applySellerSnapshot(invoice, business);
+        applyCalculationAndItems(invoice, business, customer.getState(), req.items());
         invoice.setBalanceAmount(invoice.getGrandTotal());
 
         Invoice saved = invoiceRepository.save(invoice);
+        auditLogService.record(businessId, "CREATE_INVOICE", "Invoice", saved.getId(),
+                "Created invoice " + saved.getInvoiceNumber() + " (" + saved.getStatus() + ")");
         return mapper.toInvoiceDetail(saved, List.of());
     }
 
     @Transactional
     public InvoiceDtos.InvoiceDetailResponse updateInvoice(Long id, InvoiceDtos.InvoiceRequest req) {
         validateDates(req.invoiceDate(), req.dueDate());
-        Invoice invoice = findDetailOrThrow(id);
+        Invoice invoice = findDetailScopedOrThrow(id);
+        Long businessId = invoice.getBusiness().getId();
+
         if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
             throw new BadRequestException("Cancelled invoices cannot be edited");
         }
         if (invoice.getStatus() == InvoiceStatus.PAID || invoice.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
             throw new BadRequestException("Invoices with recorded payments cannot be modified");
         }
+        if (invoice.getStatus() != InvoiceStatus.DRAFT && securityUtils.isBusinessStaff()) {
+            throw new BadRequestException("Issued invoices cannot be edited by staff. Contact your business administrator.");
+        }
 
-        Customer customer = customerService.findOrThrow(req.customerId());
-        BusinessSettings settings = settingsService.getEntity();
+        Business business = businessService.findOrThrow(businessId);
+        Customer customer = customerService.findScopedOrThrow(req.customerId(), businessId);
 
         invoice.setCustomer(customer);
         invoice.setInvoiceDate(req.invoiceDate());
         invoice.setDueDate(req.dueDate());
+        invoice.setChallanNo(blankToNull(req.challanNo()));
         invoice.setNotes(blankToNull(req.notes()));
         invoice.setStatus(resolveInitialStatus(req.saveAsDraft(), req.dueDate()));
+        if (req.invoiceTemplate() != null) {
+            invoice.setInvoiceTemplate(req.invoiceTemplate());
+        }
+        if (invoice.getStatus() == InvoiceStatus.DRAFT) {
+            applySellerSnapshot(invoice, business);
+        }
 
-        applyCalculationAndItems(invoice, settings.getState(), customer.getState(), req.items());
+        applyCalculationAndItems(invoice, business, customer.getState(), req.items());
         invoice.setBalanceAmount(invoice.getGrandTotal().subtract(invoice.getPaidAmount()));
 
         Invoice saved = invoiceRepository.save(invoice);
-        return mapper.toInvoiceDetail(saved, paymentRepository.findByInvoiceIdOrderByPaymentDateDescIdDesc(id));
+        auditLogService.record(businessId, "UPDATE_INVOICE", "Invoice", saved.getId(),
+                "Updated invoice " + saved.getInvoiceNumber());
+        return mapper.toInvoiceDetail(saved,
+                paymentRepository.findByInvoiceIdAndBusinessIdOrderByPaymentDateDescIdDesc(id, businessId));
     }
 
     @Transactional
     public InvoiceDtos.InvoiceDetailResponse finalizeInvoice(Long id) {
-        Invoice invoice = findDetailOrThrow(id);
+        Invoice invoice = findDetailScopedOrThrow(id);
         if (invoice.getStatus() != InvoiceStatus.DRAFT) {
             throw new BadRequestException("Only draft invoices can be finalized/issued");
         }
+        // Snapshot seller info at the exact moment of issuing
+        applySellerSnapshot(invoice, invoice.getBusiness());
         InvoiceStatus newStatus = invoice.getDueDate().isBefore(LocalDate.now())
                 ? InvoiceStatus.OVERDUE
                 : InvoiceStatus.UNPAID;
         invoice.setStatus(newStatus);
         Invoice saved = invoiceRepository.save(invoice);
-        return mapper.toInvoiceDetail(saved, paymentRepository.findByInvoiceIdOrderByPaymentDateDescIdDesc(id));
+        auditLogService.record(saved.getBusiness().getId(), "ISSUE_INVOICE", "Invoice", saved.getId(),
+                "Issued invoice " + saved.getInvoiceNumber());
+        return mapper.toInvoiceDetail(saved,
+                paymentRepository.findByInvoiceIdAndBusinessIdOrderByPaymentDateDescIdDesc(id, saved.getBusiness().getId()));
     }
 
     @Transactional
     public InvoiceDtos.InvoiceDetailResponse cancelInvoice(Long id) {
-        Invoice invoice = findDetailOrThrow(id);
+        Invoice invoice = findDetailScopedOrThrow(id);
         if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
             throw new BadRequestException("Invoice is already cancelled");
         }
@@ -171,19 +227,24 @@ public class InvoiceService {
         invoice.setStatus(InvoiceStatus.CANCELLED);
         invoice.setBalanceAmount(BigDecimal.ZERO);
         Invoice saved = invoiceRepository.save(invoice);
+        auditLogService.record(saved.getBusiness().getId(), "CANCEL_INVOICE", "Invoice", saved.getId(),
+                "Cancelled invoice " + saved.getInvoiceNumber());
         return mapper.toInvoiceDetail(saved, List.of());
     }
 
     @Transactional
     public void deleteDraftInvoice(Long id) {
-        Invoice invoice = findOrThrow(id);
+        Invoice invoice = findDetailScopedOrThrow(id);
+        Long businessId = invoice.getBusiness().getId();
         if (invoice.getStatus() != InvoiceStatus.DRAFT) {
             throw new ConflictException("Only draft invoices can be deleted. Issued invoices must be cancelled instead.");
         }
-        if (paymentRepository.existsByInvoiceId(id)) {
+        if (paymentRepository.existsByInvoiceIdAndBusinessId(id, businessId)) {
             throw new ConflictException("Cannot delete invoice with recorded payments");
         }
         invoiceRepository.delete(invoice);
+        auditLogService.record(businessId, "DELETE_DRAFT_INVOICE", "Invoice", id,
+                "Deleted draft " + invoice.getInvoiceNumber());
     }
 
     @Transactional
@@ -198,24 +259,41 @@ public class InvoiceService {
         return overdue.size();
     }
 
-    public Invoice findOrThrow(Long id) {
-        return invoiceRepository.findById(id)
+    public Invoice findDetailScopedOrThrow(Long id) {
+        if (securityUtils.isSuperAdmin()) {
+            return invoiceRepository.findDetailById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Invoice not found with id: " + id));
+        }
+        Long businessId = securityUtils.requireBusinessId(null);
+        return invoiceRepository.findDetailByIdAndBusinessId(id, businessId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found with id: " + id));
     }
 
-    public Invoice findDetailOrThrow(Long id) {
-        return invoiceRepository.findDetailById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found with id: " + id));
+    private void applySellerSnapshot(Invoice invoice, Business b) {
+        invoice.setSellerName(b.getName());
+        invoice.setSellerLegalName(b.getLegalName());
+        invoice.setSellerGstin(b.getGstin());
+        invoice.setSellerAddress(b.getAddress());
+        invoice.setSellerCity(b.getCity());
+        invoice.setSellerState(b.getState());
+        invoice.setSellerPincode(b.getPincode());
+        invoice.setSellerEmail(b.getEmail());
+        invoice.setSellerPhone(b.getPhone());
+        invoice.setSellerBankName(b.getBankName());
+        invoice.setSellerBankBranch(b.getBankBranch());
+        invoice.setSellerBankAccountNo(b.getBankAccountNo());
+        invoice.setSellerBankIfsc(b.getBankIfsc());
+        invoice.setSellerTerms(b.getTermsAndConditions());
     }
 
     private void applyCalculationAndItems(
             Invoice invoice,
-            String sellerState,
+            Business business,
             String customerState,
             List<InvoiceDtos.InvoiceItemRequest> itemRequests
     ) {
         GstCalculatorService.InvoiceCalculationResult calc = gstCalculatorService.calculateInvoice(
-                sellerState, customerState, itemRequests
+                business.getState(), customerState, itemRequests
         );
 
         invoice.setSellerState(calc.sellerState());
@@ -230,14 +308,15 @@ public class InvoiceService {
         invoice.setTotalTax(calc.totalTax());
         invoice.setGrandTotal(calc.grandTotal());
 
+        Long businessId = business.getId();
         List<InvoiceItem> items = new ArrayList<>(itemRequests.size());
         for (int i = 0; i < itemRequests.size(); i++) {
             InvoiceDtos.InvoiceItemRequest ir = itemRequests.get(i);
             GstCalculatorService.CalculatedLine line = calc.lines().get(i);
             Product product = null;
             if (ir.productId() != null) {
-                product = productRepository.findById(ir.productId())
-                        .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + ir.productId()));
+                product = productRepository.findByIdAndBusinessId(ir.productId(), businessId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Product not found in your business with id: " + ir.productId()));
             }
             InvoiceItem item = InvoiceItem.builder()
                     .product(product)

@@ -30,24 +30,31 @@ public class JwtService {
         this.expirationMs = expirationMs;
     }
 
-    public String generateToken(UserDetails userDetails) {
+    public String generateToken(UserDetails userDetails, Long businessId) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expirationMs);
         List<String> roles = userDetails.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .toList();
 
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .subject(userDetails.getUsername())
                 .claim("roles", roles)
                 .issuedAt(now)
-                .expiration(expiry)
-                .signWith(signingKey)
-                .compact();
+                .expiration(expiry);
+        if (businessId != null) {
+            builder.claim("businessId", businessId);
+        }
+        return builder.signWith(signingKey).compact();
     }
 
     public String extractUsername(String token) {
         return parseClaims(token).getSubject();
+    }
+
+    public Long extractBusinessId(String token) {
+        Object val = parseClaims(token).get("businessId");
+        return val instanceof Number n ? n.longValue() : null;
     }
 
     public boolean isTokenValid(String token, UserDetails userDetails) {

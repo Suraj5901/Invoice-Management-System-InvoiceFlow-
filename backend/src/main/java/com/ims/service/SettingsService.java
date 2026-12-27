@@ -1,10 +1,11 @@
 package com.ims.service;
 
 import com.ims.dto.SettingsDtos;
-import com.ims.entity.BusinessSettings;
+import com.ims.entity.Business;
 import com.ims.exception.ResourceNotFoundException;
 import com.ims.mapper.EntityMapper;
-import com.ims.repository.BusinessSettingsRepository;
+import com.ims.repository.BusinessRepository;
+import com.ims.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,59 +14,68 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class SettingsService {
 
-    public static final Long DEFAULT_SETTINGS_ID = 1L;
-
-    private final BusinessSettingsRepository settingsRepository;
+    private final BusinessRepository businessRepository;
+    private final SecurityUtils securityUtils;
+    private final AuditLogService auditLogService;
     private final EntityMapper mapper;
 
     @Transactional(readOnly = true)
-    public SettingsDtos.BusinessSettingsResponse getSettings() {
-        return mapper.toSettingsResponse(getEntity());
+    public SettingsDtos.BusinessSettingsResponse getSettings(Long requestedBusinessId) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        return mapper.toSettingsResponse(getBusinessEntity(businessId));
     }
 
     @Transactional
-    public SettingsDtos.BusinessSettingsResponse updateSettings(SettingsDtos.BusinessSettingsRequest req) {
-        BusinessSettings settings = getEntity();
-        settings.setCompanyName(req.companyName().trim());
-        settings.setAddress(req.address().trim());
-        settings.setCity(req.city().trim());
-        settings.setState(req.state().trim());
-        settings.setPincode(blankToNull(req.pincode()));
-        settings.setPhone(blankToNull(req.phone()));
-        settings.setEmail(blankToNull(req.email()));
-        settings.setWebsite(blankToNull(req.website()));
-        settings.setGstin(req.gstin() == null || req.gstin().isBlank() ? null : req.gstin().trim().toUpperCase());
-        settings.setInvoicePrefix(req.invoicePrefix().trim().toUpperCase());
-        settings.setDefaultPaymentTermsDays(req.defaultPaymentTermsDays());
-        settings.setBankName(blankToNull(req.bankName()));
-        settings.setBankAccountNo(blankToNull(req.bankAccountNo()));
-        settings.setBankIfsc(req.bankIfsc() == null || req.bankIfsc().isBlank() ? null : req.bankIfsc().trim().toUpperCase());
-        settings.setTermsAndConditions(blankToNull(req.termsAndConditions()));
-        return mapper.toSettingsResponse(settingsRepository.save(settings));
+    public SettingsDtos.BusinessSettingsResponse updateSettings(
+            Long requestedBusinessId,
+            SettingsDtos.BusinessSettingsRequest req
+    ) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        Business b = getBusinessEntity(businessId);
+        b.setName(req.companyName().trim());
+        b.setLegalName(blankToNull(req.legalName()));
+        b.setAddress(req.address().trim());
+        b.setCity(req.city().trim());
+        b.setState(req.state().trim());
+        b.setPincode(blankToNull(req.pincode()));
+        b.setPhone(blankToNull(req.phone()));
+        b.setEmail(blankToNull(req.email()));
+        b.setWebsite(blankToNull(req.website()));
+        if (req.logoData() != null) {
+            b.setLogoData(blankToNull(req.logoData()));
+        }
+        b.setGstin(normalizeUpper(req.gstin()));
+        b.setInvoicePrefix(req.invoicePrefix().trim().toUpperCase());
+        if (req.defaultGstRate() != null) {
+            b.setDefaultGstRate(req.defaultGstRate());
+        }
+        b.setDefaultPaymentTermsDays(req.defaultPaymentTermsDays());
+        if (req.defaultInvoiceTemplate() != null) {
+            b.setDefaultInvoiceTemplate(req.defaultInvoiceTemplate());
+        }
+        b.setBankName(blankToNull(req.bankName()));
+        b.setBankBranch(blankToNull(req.bankBranch()));
+        b.setBankAccountNo(blankToNull(req.bankAccountNo()));
+        b.setBankIfsc(normalizeUpper(req.bankIfsc()));
+        b.setTermsAndConditions(blankToNull(req.termsAndConditions()));
+
+        Business saved = businessRepository.save(b);
+        auditLogService.record(saved.getId(), "UPDATE_SETTINGS", "Business", saved.getId(),
+                "Updated business settings & template (" + saved.getDefaultInvoiceTemplate() + ")");
+        return mapper.toSettingsResponse(saved);
     }
 
-    public BusinessSettings getEntity() {
-        return settingsRepository.findById(DEFAULT_SETTINGS_ID)
-                .orElseThrow(() -> new ResourceNotFoundException("Business settings not initialized"));
-    }
-
-    /**
-     * Generates the next unique sequential invoice number atomically using a pessimistic write lock.
-     */
-    @Transactional
-    public String generateNextInvoiceNumber(int year) {
-        BusinessSettings settings = settingsRepository.findByIdForUpdate(DEFAULT_SETTINGS_ID)
-                .orElseThrow(() -> new ResourceNotFoundException("Business settings not initialized"));
-        int seq = settings.getNextInvoiceNumber();
-        settings.setNextInvoiceNumber(seq + 1);
-        settingsRepository.save(settings);
-        String prefix = (settings.getInvoicePrefix() == null || settings.getInvoicePrefix().isBlank())
-                ? "IMS"
-                : settings.getInvoicePrefix().trim().toUpperCase();
-        return String.format("%s-%d-%04d", prefix, year, seq);
+    public Business getBusinessEntity(Long businessId) {
+        return businessRepository.findById(businessId)
+                .orElseThrow(() -> new ResourceNotFoundException("Business not found with id: " + businessId));
     }
 
     private String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
+    private String normalizeUpper(String value) {
+        String c = blankToNull(value);
+        return c == null ? null : c.toUpperCase();
     }
 }

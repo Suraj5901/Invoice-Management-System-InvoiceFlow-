@@ -18,13 +18,14 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/payments")
 @RequiredArgsConstructor
-@Tag(name = "Payments", description = "Record partial or full invoice payments and view payment history")
+@Tag(name = "Payments", description = "Tenant-scoped payment recording and history")
 public class PaymentController {
 
     private final PaymentService paymentService;
 
     @GetMapping
     public ResponseEntity<PageResponse<PaymentDtos.PaymentResponse>> list(
+            @RequestParam(required = false) Long businessId,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Long invoiceId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
@@ -32,24 +33,32 @@ public class PaymentController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return ResponseEntity.ok(paymentService.getPayments(search, invoiceId, fromDate, toDate, page, size));
+        return ResponseEntity.ok(paymentService.getPayments(businessId, search, invoiceId, fromDate, toDate, page, size));
     }
 
     @GetMapping("/invoice/{invoiceId}")
-    public ResponseEntity<List<PaymentDtos.PaymentResponse>> byInvoice(@PathVariable Long invoiceId) {
-        return ResponseEntity.ok(paymentService.getPaymentsByInvoice(invoiceId));
+    public ResponseEntity<List<PaymentDtos.PaymentResponse>> byInvoice(
+            @PathVariable Long invoiceId,
+            @RequestParam(required = false) Long businessId
+    ) {
+        return ResponseEntity.ok(paymentService.getPaymentsByInvoice(invoiceId, businessId));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
-    public ResponseEntity<PaymentDtos.PaymentResponse> record(@Valid @RequestBody PaymentDtos.PaymentRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(paymentService.recordPayment(request));
+    public ResponseEntity<PaymentDtos.PaymentResponse> record(
+            @RequestParam(required = false) Long businessId,
+            @Valid @RequestBody PaymentDtos.PaymentRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(paymentService.recordPayment(businessId, request));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        paymentService.deletePayment(id);
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'BUSINESS_ADMIN')")
+    public ResponseEntity<Void> delete(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long businessId
+    ) {
+        paymentService.deletePayment(id, businessId);
         return ResponseEntity.noContent().build();
     }
 }

@@ -13,13 +13,16 @@ export class AuthService {
   private readonly userSignal = signal<User | null>(this.loadStoredUser());
   readonly currentUser = this.userSignal.asReadonly();
   readonly isLoggedIn = computed(() => !!this.userSignal() && !!this.getToken());
-  readonly isAdmin = computed(() => {
+  readonly isSuperAdmin = computed(() => !!this.userSignal()?.roles.includes('ROLE_SUPER_ADMIN'));
+  readonly isBusinessAdmin = computed(() => !!this.userSignal()?.roles.includes('ROLE_BUSINESS_ADMIN'));
+  readonly isBusinessStaff = computed(() => !!this.userSignal()?.roles.includes('ROLE_BUSINESS_STAFF'));
+  // Convenience: true for either SUPER_ADMIN or BUSINESS_ADMIN (for admin controls)
+  readonly isAdmin = computed(() => this.isSuperAdmin() || this.isBusinessAdmin());
+  readonly businessName = computed(() => {
     const u = this.userSignal();
-    return !!u && u.roles.includes('ROLE_ADMIN');
-  });
-  readonly isStaff = computed(() => {
-    const u = this.userSignal();
-    return !!u && u.roles.includes('ROLE_STAFF');
+    if (!u) return '';
+    if (this.isSuperAdmin()) return 'Platform Super Admin';
+    return u.businessName || '';
   });
 
   constructor(private http: HttpClient, private router: Router) {}

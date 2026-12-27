@@ -35,32 +35,34 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public PageResponse<PaymentDtos.PaymentResponse> getPayments(
-            String search, Long invoiceId, LocalDate fromDate, LocalDate toDate, int page, int size
+            Long requestedBusinessId, String search, Long invoiceId, LocalDate fromDate, LocalDate toDate, int page, int size
     ) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
         Page<Payment> result = paymentRepository.searchPayments(
-                search, invoiceId, fromDate, toDate,
+                businessId, search, invoiceId, fromDate, toDate,
                 PageRequest.of(page, size, Sort.by("paymentDate").descending().and(Sort.by("id").descending()))
         );
         return mapper.toPageResponse(result, result.getContent().stream().map(mapper::toPaymentResponse).toList());
     }
 
     @Transactional(readOnly = true)
-    public List<PaymentDtos.PaymentResponse> getPaymentsByInvoice(Long invoiceId) {
-        return paymentRepository.findByInvoiceIdOrderByPaymentDateDescIdDesc(invoiceId)
+    public List<PaymentDtos.PaymentResponse> getPaymentsByInvoice(Long invoiceId, Long requestedBusinessId) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        return paymentRepository.findByInvoiceIdAndBusinessIdOrderByPaymentDateDescIdDesc(invoiceId, businessId)
                 .stream()
                 .map(mapper::toPaymentResponse)
                 .toList();
     }
 
     @Transactional
-    public PaymentDtos.PaymentResponse recordPayment(PaymentDtos.PaymentRequest req) {
+    public PaymentDtos.PaymentResponse recordPayment(Long requestedBusinessId, PaymentDtos.PaymentRequest req) {
         BigDecimal amount = req.amount().setScale(2, RoundingMode.HALF_UP);
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException("Payment amount must be greater than zero");
         }
 
-        // Lock invoice row to prevent concurrent overpayments
-        Invoice invoice = invoiceRepository.findByIdForUpdate(req.invoiceId())
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        Invoice invoice = invoiceRepository.findByIdAndBusinessIdForUpdate(req.invoiceId(), businessId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found with id: " + req.invoiceId()));
 
         if (invoice.getStatus() == InvoiceStatus.DRAFT) {
@@ -81,6 +83,7 @@ public class PaymentService {
         User currentUser = securityUtils.getCurrentUserOrThrow();
 
         Payment payment = Payment.builder()
+                .business(invoice.getBusiness())
                 .invoice(invoice)
                 .paymentDate(req.paymentDate())
                 .amount(amount)
@@ -96,11 +99,12 @@ public class PaymentService {
     }
 
     @Transactional
-    public void deletePayment(Long paymentId) {
-        Payment payment = paymentRepository.findById(paymentId)
+    public void deletePayment(Long paymentId, Long requestedBusinessId) {
+        Long businessId = securityUtils.requireBusinessId(requestedBusinessId);
+        Payment payment = paymentRepository.findByIdAndBusinessId(paymentId, businessId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment not found with id: " + paymentId));
 
-        Invoice invoice = invoiceRepository.findByIdForUpdate(payment.getInvoice().getId())
+        Invoice invoice = invoiceRepository.findByIdAndBusinessIdForUpdate(payment.getInvoice().getId(), businessId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
 
         paymentRepository.delete(payment);
@@ -109,8 +113,9 @@ public class PaymentService {
     }
 
     private void recalculateInvoicePaymentStatus(Invoice invoice) {
-        BigDecimal totalPaid = paymentRepository.sumAmountByInvoiceId(invoice.getId())
-                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalPaid = paymentRepository.sumAmountByInvoiceIdAndBusinessId(
+                invoice.getId(), invoice.getBusiness().getId()
+        ).setScale(2, RoundingMode.HALF_UP);
         BigDecimal balance = invoice.getGrandTotal().subtract(totalPaid).setScale(2, RoundingMode.HALF_UP);
         if (balance.compareTo(BigDecimal.ZERO) < 0) {
             balance = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);

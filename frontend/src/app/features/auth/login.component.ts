@@ -83,16 +83,24 @@ import { NotificationService } from '../../core/services/notification.service';
           </form>
 
           <div class="demo-note">
-            <div class="demo-title">Development Demo Accounts</div>
+            <div class="demo-title">Multi-Tenant Dev Accounts</div>
             <div class="demo-row">
-              <span><strong>Admin:</strong> <code>admin</code> / <code>Admin&#64;123</code></span>
+              <span><strong>Super Admin:</strong> <code>admin</code> / <code>Admin&#64;123</code></span>
               <button mat-stroked-button type="button" (click)="fill('admin', 'Admin@123')">Use</button>
             </div>
             <div class="demo-row">
-              <span><strong>Staff:</strong> <code>staff</code> / <code>Staff&#64;123</code></span>
+              <span><strong>Apex Admin:</strong> <code>apex_admin</code> / <code>ApexAdmin&#64;123</code></span>
+              <button mat-stroked-button type="button" (click)="fill('apex_admin', 'ApexAdmin@123')">Use</button>
+            </div>
+            <div class="demo-row">
+              <span><strong>A.R. Eng Admin:</strong> <code>ar_admin</code> / <code>ArAdmin&#64;123</code></span>
+              <button mat-stroked-button type="button" (click)="fill('ar_admin', 'ArAdmin@123')">Use</button>
+            </div>
+            <div class="demo-row">
+              <span><strong>Apex Staff:</strong> <code>staff</code> / <code>Staff&#64;123</code></span>
               <button mat-stroked-button type="button" (click)="fill('staff', 'Staff@123')">Use</button>
             </div>
-            <div class="demo-warn">Change default passwords in production or via Profile &rarr; Change Password.</div>
+            <div class="demo-warn">Only Super Admin can create new businesses. Change default passwords via Profile &rarr; Change Password.</div>
           </div>
         </div>
       </div>

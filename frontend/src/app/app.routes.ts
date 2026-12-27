@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard } from './core/guards/auth.guard';
+import { adminGuard, authGuard, superAdminGuard } from './core/guards/auth.guard';
 import { LayoutComponent } from './shared/components/layout.component';
 
 export const routes: Routes = [
@@ -16,6 +16,11 @@ export const routes: Routes = [
       {
         path: 'dashboard',
         loadComponent: () => import('./features/dashboard/dashboard.component').then(m => m.DashboardComponent)
+      },
+      {
+        path: 'businesses',
+        canActivate: [superAdminGuard],
+        loadComponent: () => import('./features/businesses/businesses.component').then(m => m.BusinessesComponent)
       },
       {
         path: 'customers',

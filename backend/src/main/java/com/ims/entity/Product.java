@@ -9,7 +9,11 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "products")
+@Table(name = "products", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_products_business_code", columnNames = {"business_id", "product_code"})
+}, indexes = {
+        @Index(name = "idx_products_business", columnList = "business_id")
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -21,10 +25,14 @@ public class Product {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "business_id", nullable = false)
+    private Business business;
+
     @Column(nullable = false, length = 150)
     private String name;
 
-    @Column(name = "product_code", nullable = false, unique = true, length = 50)
+    @Column(name = "product_code", nullable = false, length = 50)
     private String productCode;
 
     @Column(name = "hsn_sac_code", length = 20)

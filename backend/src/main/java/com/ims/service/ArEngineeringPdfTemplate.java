@@ -1,9 +1,11 @@
 package com.ims.service;
 
+import com.ims.entity.Business;
 import com.ims.entity.Customer;
 import com.ims.entity.GstType;
 import com.ims.entity.Invoice;
 import com.ims.entity.InvoiceItem;
+import com.ims.entity.InvoiceTemplateType;
 import com.lowagie.text.*;
 import com.lowagie.text.pdf.BaseFont;
 import com.lowagie.text.pdf.PdfPCell;
@@ -29,7 +31,17 @@ import java.util.stream.Collectors;
  * while populating all customer, invoice, item, and GST data dynamically.
  */
 @Component
-public class ArEngineeringPdfTemplate {
+public class ArEngineeringPdfTemplate implements InvoiceTemplateRenderer {
+
+    @Override
+    public InvoiceTemplateType templateType() {
+        return InvoiceTemplateType.AR_ENGINEERING_CLASSIC;
+    }
+
+    @Override
+    public byte[] render(Invoice invoice) {
+        return generate(invoice);
+    }
 
     private static final Color GST_BOX_BG = new Color(255, 253, 240); // Subtle cream tint matching reference
     private static final Color BLACK = Color.BLACK;
@@ -63,16 +75,31 @@ public class ArEngineeringPdfTemplate {
             PdfWriter.getInstance(doc, out);
             doc.open();
 
-            // 1. Centered Company Header (matches Invoice_56.pdf)
+            Business b = invoice.getBusiness();
+            String sellerName = pick(invoice.getSellerName(), b != null ? b.getName() : "A.R. ENGINEERING");
+            String sellerTagline = pick(invoice.getSellerLegalName(), b != null ? b.getLegalName() : "WE UNDERTAKE ALL TYPE OF ENGINEERING WORKS");
+            String sellerAddr = pick(invoice.getSellerAddress(), b != null ? b.getAddress() : "");
+            String sellerPin = pick(invoice.getSellerPincode(), b != null ? b.getPincode() : "");
+            String fullAddr = sellerAddr + (!sellerPin.isBlank() && !sellerAddr.contains(sellerPin) ? " " + sellerPin : "");
+            String sellerEmail = pick(invoice.getSellerEmail(), b != null ? b.getEmail() : "");
+            String sellerGstin = pick(invoice.getSellerGstin(), b != null ? b.getGstin() : "");
+
+            // 1. Centered Company Header (matches Invoice_56.pdf, populated from seller snapshot)
             addCenteredParagraph(doc, "GST TAX INVOICE", fonts.headerBold, 0f, 1f);
             addCenteredParagraph(doc, "(Rule 7 / Section 31 of GST)", fonts.headerBold, 0f, 8f);
-            addCenteredParagraph(doc, "A.R. ENGINEERING", fonts.companyTitle, 0f, 6f);
-            addCenteredParagraph(doc, "WE UNDERTAKE ALL TYPE OF ENGINEERING WORKS", fonts.headerSub, 0f, 1.5f);
-            addCenteredParagraph(doc,
-                    "Gala No. A-9, Deewan & Shah Industrial Estate No. 2A, Navghar, Vasai (East) 401208",
-                    fonts.headerMeta, 0f, 1.5f);
-            addCenteredParagraph(doc, "Email: arengineering7387@gmail.com", fonts.headerMeta, 0f, 1.5f);
-            addCenteredParagraph(doc, "GSTIN No: 27BRJPP0821M1ZH", fonts.headerMetaBold, 0f, 10f);
+            addCenteredParagraph(doc, sellerName, fonts.companyTitle, 0f, 6f);
+            if (!sellerTagline.isBlank()) {
+                addCenteredParagraph(doc, sellerTagline, fonts.headerSub, 0f, 1.5f);
+            }
+            if (!fullAddr.isBlank()) {
+                addCenteredParagraph(doc, fullAddr, fonts.headerMeta, 0f, 1.5f);
+            }
+            if (!sellerEmail.isBlank()) {
+                addCenteredParagraph(doc, "Email: " + sellerEmail, fonts.headerMeta, 0f, 1.5f);
+            }
+            if (!sellerGstin.isBlank()) {
+                addCenteredParagraph(doc, "GSTIN No: " + sellerGstin, fonts.headerMetaBold, 0f, 10f);
+            }
 
             // 2. Customer & Invoice Info Box
             doc.add(buildInfoBox(invoice, fonts));
@@ -87,13 +114,13 @@ public class ArEngineeringPdfTemplate {
             doc.add(buildTotalsBlock(invoice, fonts, currencyPrefix));
 
             // 5. Bank Details
-            doc.add(buildBankDetails(fonts));
+            doc.add(buildBankDetails(invoice, fonts));
 
             // 6. Terms & Conditions
-            doc.add(buildTermsAndConditions(fonts));
+            doc.add(buildTermsAndConditions(invoice, fonts));
 
             // 7. Signature Footer
-            doc.add(buildSignatureFooter(fonts));
+            doc.add(buildSignatureFooter(sellerName, fonts));
 
             doc.close();
             return out.toByteArray();
@@ -151,7 +178,9 @@ public class ArEngineeringPdfTemplate {
         rightInner.addCell(metaCell("Date", fonts.bold9, false, 4f, 4f));
         rightInner.addCell(metaCell(invoice.getInvoiceDate().format(ISO_DATE), fonts.bold9, false, 4f, 4f));
 
-        String challan = extractChallanNo(invoice.getNotes());
+        String challan = (invoice.getChallanNo() != null && !invoice.getChallanNo().isBlank())
+                ? invoice.getChallanNo().trim()
+                : extractChallanNo(invoice.getNotes());
         rightInner.addCell(metaCell("Challan No.", fonts.bold9, false, 4f, 6f));
         rightInner.addCell(metaCell(challan, fonts.bold9, false, 4f, 6f));
 
@@ -261,46 +290,56 @@ public class ArEngineeringPdfTemplate {
         return tbl;
     }
 
-    private Paragraph buildBankDetails(FontBundle fonts) {
+    private Paragraph buildBankDetails(Invoice invoice, FontBundle fonts) {
+        Business b = invoice.getBusiness();
+        String bank = pick(invoice.getSellerBankName(), b != null ? b.getBankName() : "");
+        String branch = pick(invoice.getSellerBankBranch(), b != null ? b.getBankBranch() : "");
+        String acct = pick(invoice.getSellerBankAccountNo(), b != null ? b.getBankAccountNo() : "");
+        String ifsc = pick(invoice.getSellerBankIfsc(), b != null ? b.getBankIfsc() : "");
+
         Paragraph p = new Paragraph();
         p.setLeading(12.5f);
         p.setSpacingAfter(12f);
         p.add(new Chunk("Bank Details\n\n", fonts.bold9));
-        p.add(new Chunk("Bank: ", fonts.bold85));
-        p.add(new Chunk("Bassein Catholic Co-operative Bank Ltd.\n", fonts.regular85));
-        p.add(new Chunk("Branch: ", fonts.bold85));
-        p.add(new Chunk("Vasai (W)\n", fonts.regular85));
-        p.add(new Chunk("A/C No: ", fonts.bold85));
-        p.add(new Chunk("502000000017990\n", fonts.regular85));
-        p.add(new Chunk("IFSC: ", fonts.bold85));
-        p.add(new Chunk("BACB0000006", fonts.regular85));
+        if (!bank.isBlank()) { p.add(new Chunk("Bank: ", fonts.bold85)); p.add(new Chunk(bank + "\n", fonts.regular85)); }
+        if (!branch.isBlank()) { p.add(new Chunk("Branch: ", fonts.bold85)); p.add(new Chunk(branch + "\n", fonts.regular85)); }
+        if (!acct.isBlank()) { p.add(new Chunk("A/C No: ", fonts.bold85)); p.add(new Chunk(acct + "\n", fonts.regular85)); }
+        if (!ifsc.isBlank()) { p.add(new Chunk("IFSC: ", fonts.bold85)); p.add(new Chunk(ifsc, fonts.regular85)); }
         return p;
     }
 
-    private Paragraph buildTermsAndConditions(FontBundle fonts) {
-        Paragraph p = new Paragraph();
-        p.setLeading(11.5f);
-        p.setSpacingAfter(8f);
-        p.add(new Chunk("Terms & Conditions\n\n", fonts.bold85));
-        p.add(new Chunk(
+    private Paragraph buildTermsAndConditions(Invoice invoice, FontBundle fonts) {
+        Business b = invoice.getBusiness();
+        String defaultTerms =
                 "1. Interest @24% p.a. will be charged if payment is not made within 30 days.\n" +
                 "2. Product once sold will not be taken back or exchanged under any circumstances.\n" +
                 "3. Do not hand over any product to any person on our behalf without written permission.\n" +
                 "4. We reserve lien on the product supplied until full payment is received.\n" +
                 "5. Cheque accepted subject to realization.\n" +
-                "6. Subject to Mumbai Jurisdiction.",
-                fonts.terms8
-        ));
+                "6. Subject to Mumbai Jurisdiction.";
+        String terms = pick(invoice.getSellerTerms(), b != null ? b.getTermsAndConditions() : defaultTerms);
+        if (terms.isBlank()) terms = defaultTerms;
+
+        Paragraph p = new Paragraph();
+        p.setLeading(11.5f);
+        p.setSpacingAfter(8f);
+        p.add(new Chunk("Terms & Conditions\n\n", fonts.bold85));
+        p.add(new Chunk(terms, fonts.terms8));
         return p;
     }
 
-    private Paragraph buildSignatureFooter(FontBundle fonts) {
+    private Paragraph buildSignatureFooter(String sellerName, FontBundle fonts) {
         Paragraph p = new Paragraph();
         p.setAlignment(Element.ALIGN_RIGHT);
         p.setLeading(14f);
-        p.add(new Chunk("For A.R. ENGINEERING\n\n\n", fonts.regular9));
+        p.add(new Chunk("For " + sellerName + "\n\n\n", fonts.regular9));
         p.add(new Chunk("_________________________", fonts.regular9));
         return p;
+    }
+
+    private String pick(String snapshot, String fallback) {
+        if (snapshot != null && !snapshot.isBlank()) return snapshot.trim();
+        return fallback != null ? fallback.trim() : "";
     }
 
     private void addCenteredParagraph(Document doc, String text, Font font, float before, float after)

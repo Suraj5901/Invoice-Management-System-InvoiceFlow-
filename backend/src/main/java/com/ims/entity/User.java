@@ -38,6 +38,11 @@ public class User {
     @Builder.Default
     private Boolean active = true;
 
+    /** Null ONLY for ROLE_SUPER_ADMIN users; required for business admins and staff. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "business_id")
+    private Business business;
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "user_roles",
