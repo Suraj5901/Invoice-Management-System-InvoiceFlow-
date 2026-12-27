@@ -1,0 +1,82 @@
+name: Database CI
+
+on:
+  push:
+    branches:
+      - devops/ci-cd
+
+  pull_request:
+    branches:
+      - main
+      - upgrade/multi-tenant
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mysql-migrations:
+    name: MySQL 8 - Flyway Migration Validation
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root_test_password
+          MYSQL_DATABASE: invoice_management
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot_test_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Validate MySQL connection
+        run: |
+          docker run --rm --network host mysql:8.0 \
+            mysql -h127.0.0.1 -uroot -proot_test_password \
+            -e "SELECT VERSION();"
+
+      - name: Run Flyway migrations
+        run: |
+          docker run --rm \
+            --network host \
+            -v "$GITHUB_WORKSPACE/backend/src/main/resources/db/migration/mysql:/flyway/sql:ro" \
+            flyway/flyway:10.20.1 \
+            -url=jdbc:mysql://127.0.0.1:3306/invoice_management \
+            -user=root \
+            -password=root_test_password \
+            -locations=filesystem:/flyway/sql \
+            migrate
+
+      - name: Verify Flyway migration history
+        run: |
+          docker run --rm --network host mysql:8.0 \
+            mysql -h127.0.0.1 -uroot -proot_test_password \
+            invoice_management \
+            -e "SELECT installed_rank, version, description, success FROM flyway_schema_history ORDER BY installed_rank;"
+
+      - name: Verify required database tables
+        run: |
+          docker run --rm --network host mysql:8.0 \
+            mysql -h127.0.0.1 -uroot -proot_test_password \
+            invoice_management \
+            -e "SHOW TABLES;"
+
+      - name: Verify multi-tenant schema
+        run: |
+          docker run --rm --network host mysql:8.0 \
+            mysql -h127.0.0.1 -uroot -proot_test_password \
+            invoice_management \
+            -e "SELECT COUNT(*) AS business_count FROM businesses; SELECT COUNT(*) AS tenant_roles FROM roles WHERE name IN ('ROLE_SUPER_ADMIN','ROLE_BUSINESS_ADMIN','ROLE_BUSINESS_STAFF');"
