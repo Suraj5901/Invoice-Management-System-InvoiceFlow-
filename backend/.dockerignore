@@ -1,0 +1,7 @@
+target/
+data/
+data_backup_pre_mt/
+.git/
+*.log
+.idea/
+.vscode/

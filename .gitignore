@@ -27,3 +27,8 @@ logs/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Local Docker configuration and backups
+.env.*
+!.env.example
+frontend/*_backup*
