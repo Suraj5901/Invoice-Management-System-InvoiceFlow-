@@ -1,6 +1,7 @@
 package com.ims.repository;
 
 import com.ims.entity.User;
+import com.ims.entity.RoleName;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,6 +17,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsernameIgnoreCase(String username);
     boolean existsByEmailIgnoreCase(String email);
     long countByBusinessId(Long businessId);
+
+@Query("""
+    SELECT CASE WHEN COUNT(u) > 0 THEN true ELSE false END
+    FROM User u
+    JOIN u.roles r
+    WHERE r.name = :roleName
+    """)
+boolean existsByRoleName(@Param("roleName") RoleName roleName);
 
     @Query("""
             SELECT u FROM User u

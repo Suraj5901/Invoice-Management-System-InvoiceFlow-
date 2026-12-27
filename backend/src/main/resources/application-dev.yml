@@ -21,3 +21,7 @@ logging:
   level:
     com.ims: INFO
     org.springframework.security: WARN
+
+app:
+  security:
+    docs-enabled: true

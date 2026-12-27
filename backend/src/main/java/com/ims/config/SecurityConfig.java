@@ -46,46 +46,87 @@ public class SecurityConfig {
     @Value("${app.cors.allowed-origins:http://localhost:4200}")
     private String allowedOrigins;
 
+    // Swagger and H2 are accessible only when explicitly enabled.
+    @Value("${app.security.docs-enabled:false}")
+    private boolean docsEnabled;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/api/auth/login",
-                                "/api/health",
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .headers(headers ->
+                        headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin))
+                .authorizeHttpRequests(auth -> {
+
+                    // Public endpoints
+                    auth.requestMatchers(
+                            "/api/auth/login",
+                            "/api/health"
+                    ).permitAll();
+
+                    // Development-only endpoints
+                    if (docsEnabled) {
+                        auth.requestMatchers(
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
                                 "/h2-console/**"
-                        ).permitAll()
-                        // Business management: SUPER_ADMIN only (no public registration!)
-                        .requestMatchers("/api/businesses/**").hasRole("SUPER_ADMIN")
-                        // User management: SUPER_ADMIN & BUSINESS_ADMIN (tenant-scoped inside service)
-                        .requestMatchers("/api/users/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        // Reports: SUPER_ADMIN & BUSINESS_ADMIN
-                        .requestMatchers("/api/reports/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        // Settings (own business profile & template): BUSINESS_ADMIN (update) / SUPER_ADMIN
-                        .requestMatchers(HttpMethod.PUT, "/api/settings/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        // Product write operations: BUSINESS_ADMIN / SUPER_ADMIN (staff read-only)
-                        .requestMatchers(HttpMethod.POST, "/api/products/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/products/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        .requestMatchers(HttpMethod.PATCH, "/api/products/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        // Destructive deletes & invoice cancellation
-                        .requestMatchers(HttpMethod.DELETE, "/api/customers/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/invoices/*/cancel").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/payments/**").hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN")
-                        .anyRequest().authenticated()
-                )
+                        ).permitAll();
+                    }
+
+                    // Business management: SUPER_ADMIN only
+                    auth.requestMatchers("/api/businesses/**")
+                            .hasRole("SUPER_ADMIN");
+
+                    // User management: SUPER_ADMIN and BUSINESS_ADMIN
+                    auth.requestMatchers("/api/users/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    // Reports
+                    auth.requestMatchers("/api/reports/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    // Settings
+                    auth.requestMatchers(HttpMethod.PUT, "/api/settings/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    // Product write operations
+                    auth.requestMatchers(HttpMethod.POST, "/api/products/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    auth.requestMatchers(HttpMethod.PUT, "/api/products/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    auth.requestMatchers(HttpMethod.PATCH, "/api/products/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    auth.requestMatchers(HttpMethod.DELETE, "/api/products/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    // Destructive operations
+                    auth.requestMatchers(HttpMethod.DELETE, "/api/customers/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    auth.requestMatchers(HttpMethod.POST, "/api/invoices/*/cancel")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    auth.requestMatchers(HttpMethod.DELETE, "/api/invoices/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    auth.requestMatchers(HttpMethod.DELETE, "/api/payments/**")
+                            .hasAnyRole("SUPER_ADMIN", "BUSINESS_ADMIN");
+
+                    // Everything else requires authentication
+                    auth.anyRequest().authenticated();
+                })
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, authEx) -> {
                             res.setStatus(HttpStatus.UNAUTHORIZED.value());
                             res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+
                             objectMapper.writeValue(res.getWriter(), Map.of(
                                     "timestamp", LocalDateTime.now().toString(),
                                     "status", 401,
@@ -96,6 +137,7 @@ public class SecurityConfig {
                         .accessDeniedHandler((req, res, deniedEx) -> {
                             res.setStatus(HttpStatus.FORBIDDEN.value());
                             res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+
                             objectMapper.writeValue(res.getWriter(), Map.of(
                                     "timestamp", LocalDateTime.now().toString(),
                                     "status", 403,
@@ -105,7 +147,10 @@ public class SecurityConfig {
                         })
                 )
                 .authenticationProvider(authenticationProvider())
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(
+                        jwtAuthenticationFilter,
+                        UsernamePasswordAuthenticationFilter.class
+                );
 
         return http.build();
     }
@@ -113,19 +158,28 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
+
         List<String> origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toList();
+
         config.setAllowedOrigins(origins);
-        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        config.setAllowedMethods(
+                List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+        );
+        config.setAllowedHeaders(
+                List.of("Authorization", "Content-Type", "Accept")
+        );
         config.setExposedHeaders(List.of("Content-Disposition"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        UrlBasedCorsConfigurationSource source =
+                new UrlBasedCorsConfigurationSource();
+
         source.registerCorsConfiguration("/**", config);
+
         return source;
     }
 
@@ -138,7 +192,9 @@ public class SecurityConfig {
     }
 
     @Bean
-    public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
+    public AuthenticationManager authenticationManager(
+            AuthenticationConfiguration config
+    ) throws Exception {
         return config.getAuthenticationManager();
     }
 
